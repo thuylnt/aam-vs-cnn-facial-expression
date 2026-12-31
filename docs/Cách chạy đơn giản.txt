@@ -1,0 +1,87 @@
+cd Worksheet && source env.sh && cd code
+uv sync  => mọi lần mở 1 cmd mới và chạy thì đều phải chạy mấy lệnh này à
+
+Không cần chạy lại cả hai lệnh:
+
+uv sync: chỉ chạy một lần, và tôi đã chạy rồi. Bạn chỉ cần chạy lại khi sửa pyproject.toml (thêm hoặc bớt thư viện).
+source env.sh: phải chạy mỗi khi mở terminal Git Bash mới, vì biến môi trường không được lưu lại giữa các terminal. File này đưa uv vào PATH và chỉ cho uv biết Python 3.12, cache và trọng số Keras nằm trong Worksheet/.tools.
+Lưu ý: env.sh là script bash, nên không dùng được trong cmd hay PowerShell. Có ba cách, tuỳ chỗ bạn làm việc:
+
+1. Git Bash: mỗi lần mở terminal mới thì chạy
+cd Worksheet && source env.sh && cd code
+uv run python cnn_emotion.py ...
+
+2. Gọi thẳng Python trong .venv, không qua uv (đơn giản nhất, dùng được ở mọi loại terminal):
+cd Worksheet\code
+.venv\Scripts\python.exe cnn_emotion.py ../cohn-kanade-organised ...
+
+Hoặc kích hoạt venv một lần cho mỗi terminal (cmd: .venv\Scripts\activate.bat, PowerShell: .venv\Scripts\Activate.ps1), sau đó chỉ cần gõ python ....
+Chỉ có một khác biệt: nếu một script tải trọng số ImageNet lần đầu, nó sẽ lưu vào ~/.keras vì thiếu biến KERAS_HOME. Hai file MobileNetV2 (96 và 128 px) đã nằm sẵn trong .tools/keras, nhưng cách này không đọc ở đó.
+
+3. VS Code: Ctrl+Shift+P → Python: Select Interpreter → chọn Worksheet\code\.venv\Scripts\python.exe. Từ đó nút Run và terminal mới mở trong VS Code đều tự dùng venv này.
+
+Tránh gọi uv run khi chưa nạp env.sh (ví dụ gọi thẳng bằng đường dẫn đầy đủ tới uv.exe). Khi đó uv không biết Python nằm trong .tools, nên có thể tải thêm một bản Python vào thư mục mặc định trong AppData, tức là đụng vào môi trường chung.
+
+
+4. Chạy trong powershell
+cd "E:\Khoa hoc\USTH\Applied_ML_DL\Week2\Worksheet\code"
+$env:KERAS_HOME = "E:\Khoa hoc\USTH\Applied_ML_DL\Week2\Worksheet\.tools\keras"
+$env:MPLBACKEND = "Agg"   # chỉ cần cho các script cnn_*; bỏ dòng này nếu muốn hiện cửa sổ hình
+
+.\.venv\Scripts\python.exe shape.py ..\cohn-kanade-organised
+.\.venv\Scripts\python.exe cnn_emotion.py ..\cohn-kanade-organised -O ..\results\test --model cnn -E 200
+
+hoặc thay gọi .\.venv\Scripts\python.exe cho mọi lệnh thì chạy như dưới cho mỗi terminal
+Set-ExecutionPolicy -Scope Process Bypass
+.\.venv\Scripts\Activate.ps1
+python shape.py ..\cohn-kanade-organised
+
+5. Chạy trong cmd
+
+cd /d "E:\Khoa hoc\USTH\Applied_ML_DL\Week2\Worksheet\code"
+set "KERAS_HOME=E:\Khoa hoc\USTH\Applied_ML_DL\Week2\Worksheet\.tools\keras"
+set MPLBACKEND=Agg
+
+.venv\Scripts\python.exe shape.py ..\cohn-kanade-organised
+.venv\Scripts\python.exe cnn_emotion.py ..\cohn-kanade-organised -O ..\results\test --model cnn -E 200
+
+thay gọi .\.venv\Scripts\python.exe
+cd /d "E:\Khoa hoc\USTH\Applied_ML_DL\Week2\Worksheet\code"
+.venv\Scripts\activate.bat
+python shape.py ..\cohn-kanade-organised
+
+Muốn dùng uv run trong cmd
+Tạo file Worksheet\env.bat một lần, với nội dung:
+set "W=%~dp0"
+set "UV_CACHE_DIR=%W%.tools\uv-cache"
+set "UV_PYTHON_INSTALL_DIR=%W%.tools\python"
+set "UV_PYTHON_BIN_DIR=%W%.tools\python-bin"
+set "UV_PYTHON_PREFERENCE=only-managed"
+set "KERAS_HOME=%W%.tools\keras"
+set "PATH=%W%.tools\uv;%PATH%"
+
+cửa sổ mới 
+cd /d "E:\Khoa hoc\USTH\Applied_ML_DL\Week2\Worksheet"
+call env.bat -- nhớ cái này trước uv run
+cd code
+uv run python shape.py ..\cohn-kanade-organised
+--------------------------------------------------
+
+cmd: set MPLBACKEND=
+PowerShell: Remove-Item Env:MPLBACKEND
+
+set MPLBACKEND=Agg
+.venv\Scripts\python.exe run_save_figs.py ..\results\figures ex3_shape shape.py ..\cohn-kanade-organised
+Tóm lại: Agg chỉ cần cho các script cnn_emotion.py và cnn_gender.py, vì chúng tự lưu hình vào results/.../figures. Các script AAM thì nên chạy không có Agg để xem hình trực tiếp.
+
+---------------------
+
+Ngoài 14 file gốc, trong Worksheet/code/ còn có các file do tôi thêm vào:
+
+aam_orange_evaluate.py
+run_save_figs.py
+cnn_gender.py
+make_summary_chart.py
+cnn_emotion_original.py (bản sao lưu nguyên gốc của giảng viên)
+
+---------------

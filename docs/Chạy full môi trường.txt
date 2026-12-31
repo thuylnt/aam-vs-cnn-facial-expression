@@ -1,0 +1,60 @@
+---------------------------------------------------
+Các lệnh để tạo ra môi trường
+---------------------------------------------------
+Nếu dùng git bash
+
+cd "/e/Khoa hoc/USTH/Applied_ML_DL/Week2/Worksheet"
+
+# 1. Cài uv vào thư mục riêng .tools/uv, không sửa PATH
+UV_INSTALL_DIR="$PWD/.tools/uv" UV_NO_MODIFY_PATH=1 \
+  powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+# 2. Tạo env.sh để Python, cache và trọng số Keras đều nằm trong .tools
+cat > env.sh <<'EOF'
+W="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export UV_CACHE_DIR="$W/.tools/uv-cache"
+export UV_PYTHON_INSTALL_DIR="$W/.tools/python"
+export UV_PYTHON_BIN_DIR="$W/.tools/python-bin"
+export UV_PYTHON_PREFERENCE=only-managed
+export KERAS_HOME="$W/.tools/keras"
+export PATH="$W/.tools/uv:$PATH"
+EOF
+
+# 3. Nạp biến môi trường
+source env.sh
+
+# 4. Ghim numpy < 2.6 (nếu không, TensorFlow 2.22 lỗi khi import)
+cd code
+sed -i 's/"numpy~=2.1",/"numpy>=2.1,<2.6",/' pyproject.toml
+
+# 5. Tải Python 3.12 vào .tools/python và cài thư viện vào code/.venv
+uv python install 3.12
+uv sync
+
+# 6. Kiểm tra
+uv run python -c "import tensorflow as tf, keras, cv2, Orange; print(tf.__version__, keras.__version__)"
+-----------------
+Nếu dùng PS
+
+cd "E:\Khoa hoc\USTH\Applied_ML_DL\Week2\Worksheet"
+
+# Cài uv (một lần)
+$env:UV_INSTALL_DIR = "$PWD\.tools\uv"; $env:UV_NO_MODIFY_PATH = "1"
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+# Tạo env.ps1 (một lần)
+@'
+$W = $PSScriptRoot
+$env:UV_CACHE_DIR = "$W\.tools\uv-cache"
+$env:UV_PYTHON_INSTALL_DIR = "$W\.tools\python"
+$env:UV_PYTHON_BIN_DIR = "$W\.tools\python-bin"
+$env:UV_PYTHON_PREFERENCE = "only-managed"
+$env:KERAS_HOME = "$W\.tools\keras"
+$env:PATH = "$W\.tools\uv;$env:PATH"
+'@ | Out-File -Encoding utf8 env.ps1
+
+. .\env.ps1
+cd code
+# sửa pyproject.toml: "numpy~=2.1" -> "numpy>=2.1,<2.6" (sửa tay hoặc bằng editor)
+uv python install 3.12
+uv sync

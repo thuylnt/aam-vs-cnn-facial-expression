@@ -1,0 +1,142 @@
+Bài đã làm xong cả 6 phần. Mọi script đều chạy hết và mọi con số trong báo cáo lấy từ log trong results/. Báo cáo chi tiết (tiếng Anh, vì sẽ dùng để thuyết trình trước lớp) nằm ở REPORT.md.
+
+Môi trường không đụng vào hệ thống
+
+uv, Python 3.12, cache của uv và trọng số ImageNet đều nằm trong Worksheet/.tools/; .venv nằm trong Worksheet/code/. PATH không bị sửa.
+Trong lúc cài, uv có tạo một file python3.12.exe trong ~/.local/bin; tôi đã xoá ngay. Thư mục ~/.keras có từ ngày 16/12, không phải do tôi tạo.
+Muốn chạy lại thì dùng Git Bash: cd Worksheet && source env.sh && cd code rồi uv run ....
+Phải sửa pyproject.toml để ghim numpy<2.6, vì bản NumPy 2.6 (mới nhất) làm TensorFlow 2.22 lỗi ngay khi import.
+TensorFlow không hỗ trợ GPU trên Windows, nên mọi thứ chạy trên CPU.
+Kết quả (5-fold cross-validation chia theo người, tức không người nào vừa có ảnh trong train vừa có ảnh trong test):
+
+Accuracy	Balanced acc.
+Cảm xúc: AAM + SVM (baseline)	96.0%	89.3%
+CNN tự thiết kế (train từ đầu)	89.5%	85.3%
+MobileNetV2 (transfer learning)	93.0%	78.0%
+Giới tính: luôn đoán "Female"	67.3%	50.0%
+CNN tự thiết kế	83.0%	81.8%
+MobileNetV2	88.6%	86.5%
+CNN chưa vượt được baseline AAM. Lý do chính: AAM dùng 68 landmark do người đánh dấu thủ công, mà biểu cảm chủ yếu là thay đổi hình dạng khuôn mặt, nên nó có sẵn thông tin rất tốt. Báo cáo có giải thích điều này và đề xuất hướng cải thiện. Biểu đồ so sánh để đưa vào slide: summary_comparison.png.
+
+Các lỗi đã sửa trong code của giảng viên (nên nhắc khi thuyết trình):
+
+Phần AAM:
+viewer PyQt6 crash do sai cách gọi enum;
+script tạo file .tab crash khi dữ liệu bị chuyển sang thư mục khác.
+cnn_emotion.py:
+main() gọi nhầm lớp trừu tượng nên chạy là lỗi ngay;
+mô hình mẫu thiếu lớp Flatten;
+phần augmentation được tạo ra nhưng không bao giờ được dùng khi train;
+chia train/test ngẫu nhiên theo ảnh, nên cùng một người có ảnh ở cả hai tập;
+chuẩn hoá MinMax trên toàn bộ dữ liệu trước khi chia, làm lộ thông tin tập test.
+Mô hình mẫu khi chạy đoán tất cả là Neutral: accuracy 69% nhưng thực chất vô dụng, vì 66% ảnh là Neutral. Tôi xử lý bằng class weight và báo cáo thêm balanced accuracy, macro-F1.
+Lần train đầu, CNN của tôi kẹt ở val_accuracy 5% suốt khoảng 40 epoch. Nguyên nhân là BatchNorm momentum mặc định (0.99) quá cao khi mỗi epoch chỉ có ~16 batch; hạ xuống 0.9 là hết.
+Với giới tính, chia ngẫu nhiên cho 97.4% còn chia theo người chỉ 84.7%. Khoảng chênh này cho thấy mô hình đã "nhận ra người" chứ không phải nhận ra giới tính. Báo cáo cũng trả lời câu hỏi vì sao nhận dạng danh tính lại khó trên bộ dữ liệu này.
+Hai điều cần biết:
+
+Bài 3 yêu cầu mở workflow .ows trong Orange, nhưng tôi không mở được giao diện ở đây. Tôi đã đọc cấu hình của workflow (SVM tuyến tính, 2-fold CV) và chạy lại y hệt bằng script aam_orange_evaluate.py. Bạn nên tự mở bằng uv run orange-canvas để chụp ma trận nhầm lẫn cho slide; file .tab đã đặt đúng tên và đúng chỗ workflow cần.
+Kết quả trên một lần chia train/test dao động vài điểm giữa các lần chạy, vì tập test chỉ có 8 ảnh Fear và 9 ảnh Sadness. Vì vậy nên trích số 5-fold CV ở bảng trên.
+Bài 6 (thuyết trình): báo cáo có sẵn dàn ý khoảng 7 slide. Nếu cần, tôi có thể làm luôn file PowerPoint.
+
+Toàn bộ code nằm trong Worksheet/code/ (lớp CNN của tôi ở cuối cnn_emotion.py, bài giới tính ở cnn_gender.py). Chạy lại tất cả thí nghiệm bằng bash run_all.sh, mất khoảng 3 giờ trên CPU.
+
+Background command "Clean checkpoints, finalize run_all, verify no global leftovers" completed (exit code 0)
+Bước dọn dẹp cuối đã xong, không có gì thay đổi: chỉ là lệnh đo dung lượng thư mục chạy chậm.
+
+Toàn bộ dự án chiếm khoảng 3.5 GB:
+
+results/: 731 MB, phần lớn là các model .keras đã train;
+code/.venv: 2.5 GB;
+.tools/: phần còn lại.
+Nếu muốn gỡ bỏ môi trường, chỉ cần xoá hai thư mục Worksheet/.tools và Worksheet/code/.venv.
+
+-------------------------------
+
+
+giải thích ngắn gọn về shape.py
+shape.py là module cơ bản để đọc và hiển thị các điểm mốc (landmark) trên khuôn mặt của bộ dữ liệu Cohn-Kanade. Đây là bước đầu tiên của chuỗi AAM.
+
+Lớp Shape đại diện cho một ảnh khuôn mặt đã được đánh dấu, gồm:
+
+points: tọa độ (x, y) của 68 điểm mốc (mắt, lông mày, mũi, miệng, viền mặt);
+subject_id, session_id, name: lấy từ tên file S005_001_00000011_landmarks.txt;
+emotion_label: đọc từ file _emotion.txt và đổi số thành tên (0 = Neutral, 1 = Anger, 3 = Disgust, …; nhãn 2 là Contempt, được ghi thành '???');
+img_path: đường dẫn ảnh .png tương ứng.
+Các hàm chính:
+
+loadCohnKanade(path): đọc file landmark, file emotion và kiểm tra ảnh có tồn tại;
+loadImg(): đọc ảnh xám, chuẩn hoá về khoảng [0, 1];
+display(): vẽ các điểm mốc (kèm số thứ tự) lên ảnh;
+getAlignedPoints(): căn chỉnh hình dạng này theo một hình dạng tham chiếu bằng Procrustes (tịnh tiến, xoay, co giãn), dùng hàm trong procrustes.py;
+warpImage(): biến dạng ảnh theo một phép biến đổi hình học.
+Khi chạy trực tiếp bằng lệnh python shape.py ../cohn-kanade-organised, script chọn ngẫu nhiên một ảnh trong thư mục và hiển thị ảnh đó cùng 68 điểm mốc. Mục đích chỉ là kiểm tra việc đọc dữ liệu có đúng không.
+
+Các file sau dùng lại lớp này: shape_list.py gom nhiều Shape lại và căn chỉnh tất cả, rồi aam_*.py xây mô hình AAM từ đó.
+
+--------------
+Tôi hiểu là bộ dữ liệu cohn kanade là gồm ảnh và điểm mốc rồi phải ko
+Đúng, nhưng còn thiếu một phần: mỗi mẫu gồm 3 file, có cùng phần đầu tên, ví dụ S005_001_00000011:
+
+File	Nội dung
+S005_001_00000011.png	ảnh khuôn mặt (ảnh xám)
+S005_001_00000011_landmarks.txt	tọa độ (x, y) của 68 điểm mốc: mắt, lông mày, mũi, miệng, viền mặt
+S005_001_00000011_emotion.txt	nhãn cảm xúc, là một con số: 0 = Neutral, 1 = Anger, 2 = Contempt, 3 = Disgust, 4 = Fear, 5 = Happiness, 6 = Sadness, 7 = Surprise
+Thư mục cohn-kanade-organised có 2760 file, tức 920 mẫu, chụp từ 123 người.
+
+Về cấu trúc của bộ dữ liệu:
+
+Tên file mã hoá thông tin: S005 là mã người (subject), 001 là mã chuỗi quay (session/sequence), 00000011 là số thứ tự khung hình.
+Mỗi chuỗi quay ghi lại một biểu cảm, từ mặt bình thường đến lúc biểu cảm rõ nhất. Bộ dữ liệu giữ lại khung đầu (Neutral) và khung biểu cảm rõ nhất. Vì vậy Neutral chiếm tới 66%, và cùng một người có ảnh ở nhiều lớp.
+Nhãn giới tính không có trong dữ liệu. Nó được cung cấp riêng dưới dạng bảng theo mã người (trong đề bài và file cohn_kanade_gender_update.py), dùng cho Bài 5.
+
+-----------------
+
+Bài 3: Nhận dạng biểu cảm bằng Active Appearance Model (AAM) + SVM
+Đề bài yêu cầu
+Đọc bài báo Face Recognition Using Active Appearance Models (Edwards, Cootes, Taylor, 1998) để hiểu cách xây dựng AAM.
+Tải bộ dữ liệu Cohn-Kanade và code mẫu, rồi chạy lần lượt 6 script, đặt tham số và sửa lỗi nếu cần: shape.py → shape_list.py → aam_pca_train.py → aam_pca_test.py → aam_model_viewer.py → aam_orange_data_builder.py
+Mở workflow cohn-kanade-organised-aam-emotion.ows trong Orange, xem ma trận nhầm lẫn. Kết quả này là baseline để Bài 4 (CNN) so sánh.
+Ý tưởng của AAM
+AAM mô tả một khuôn mặt bằng 2 bộ tham số:
+
+Shape (hình dạng): 68 điểm mốc được căn chỉnh bằng Procrustes, rồi rút gọn bằng PCA.
+Texture (kết cấu): ảnh được "kéo" về hình dạng trung bình, rồi lấy giá trị pixel và rút gọn bằng PCA.
+Mỗi ảnh khi đó chỉ còn là một vector ngắn gồm các hệ số PCA. Vector này được đưa vào bộ phân loại SVM.
+
+Vai trò của từng script
+Script	Việc làm
+shape.py	Đọc và hiển thị 1 ảnh cùng 68 điểm mốc
+shape_list.py	Đọc cả 920 hình dạng và căn chỉnh Procrustes
+aam_pca_train.py	Xây AAM (giữ 98% phương sai), cho ra 32 thành phần shape + 155 thành phần texture
+aam_pca_test.py	Hiển thị các thành phần chính và thử tái tạo khuôn mặt
+aam_model_viewer.py	Giao diện PyQt6 có thanh trượt để thay đổi tham số
+aam_orange_data_builder.py	Chiếu mọi ảnh vào mô hình, xuất file .tab (920 dòng × 187 đặc trưng)
+Những gì đã làm
+Sửa lỗi: viewer bị crash do cách gọi enum của PyQt6; script xuất .tab crash khi thư mục ảnh bị di chuyển hoặc khi gặp nhãn rỗng.
+Đánh giá: tôi không mở được giao diện Orange, nên đã đọc cấu hình workflow (bỏ nhãn Contempt, SVM tuyến tính C = 1, 2-fold CV) và chạy lại y hệt bằng script aam_orange_evaluate.py.
+Kết quả (902 mẫu, 7 lớp)
+Cách đánh giá	Accuracy	Balanced acc.
+Đúng cấu hình workflow (2-fold)	93.4%	78.2%
+5-fold chia theo người	96.0%	89.3%
+Lớp yếu nhất là Sadness và Fear, thường bị nhầm thành Neutral.
+Baseline này mạnh vì AAM dùng 68 điểm mốc do người đánh dấu thủ công, mà biểu cảm chủ yếu thể hiện qua thay đổi hình dạng khuôn mặt. Đây cũng là lý do CNN ở Bài 4 khó vượt qua nó.
+----------------
+Đúng. Cả 6 script của Bài 3 và file cohn-kanade-organised-aam-emotion.ows đều do giảng viên cung cấp, nằm trong file nén for_usth_students_source_code.zip. Các file hỗ trợ aam_base.py, aam_pca.py, procrustes.py và 2 workflow .ows còn lại cũng vậy.
+
+Tuy nhiên tôi đã sửa một vài chỗ trong vài file gốc để chúng chạy được:
+
+File của giảng viên	Thay đổi của tôi
+aam_model_viewer.py	Qt.WaitCursor → Qt.CursorShape.WaitCursor, vì PyQt6 dùng enum có phạm vi
+aam_orange_data_builder.py	thêm tùy chọn --input_dir, chuyển nhãn rỗng thành chuỗi bằng str(...), thêm plt.show()
+shape_list.py	kiểm tra _datadir khác None trước khi ghép đường dẫn
+pyproject.toml	ghim numpy<2.6
+cnn_emotion.py (Bài 4)	thêm Flatten vào lớp mẫu, thêm các lớp CNN của tôi và viết lại main(). Bản gốc còn nguyên trong cnn_emotion_original.py
+Các file .ows, shape.py, aam_pca_train.py, aam_pca_test.py, aam_base.py, aam_pca.py và procrustes.py vẫn giữ nguyên.
+
+Những file do tôi tạo mới (không phải của giảng viên):
+
+aam_orange_evaluate.py: chạy lại workflow .ows bằng script thay cho giao diện Orange;
+run_save_figs.py: chạy script không cần màn hình và lưu hình ra PNG;
+cnn_gender.py: Bài 5;
+make_summary_chart.py: vẽ biểu đồ tổng hợp;
+ở thư mục Worksheet/: env.sh, run_all.sh và REPORT.md.
