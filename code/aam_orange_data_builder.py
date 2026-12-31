@@ -42,7 +42,7 @@ def AamCreateOrangeData(model, out_tabfile):
             f.write(model[k].name + '\t'\
                     + '\t'.join(map('{}'.format, itertools.chain(sp, tp)))\
                     + '\t' + 'Subject{:02d}'.format(model[k].subject_id)\
-                    + '\t' + model[k].emotion_label\
+                    + '\t' + str(model[k].emotion_label)\
                     + '\n')
 
 def main(argv):
@@ -51,6 +51,7 @@ def main(argv):
     parser = argparse.ArgumentParser(description='Build learning data file from AAM model for Orange data mining')
     parser.add_argument('in_model', help='input AAM model')
     parser.add_argument('out_datafile', help='output .tab data file')
+    parser.add_argument('--input_dir', default=None, help='image directory (if data moved since the model was trained)')
 
     if len(sys.argv)==1:
         parser.print_help(sys.stderr)
@@ -65,9 +66,10 @@ def main(argv):
     print('... out_datafile: "{}"'.format(out_datafile))
 
     from aam_pca import AamModel
-    model = AamModel.load(in_model)
+    model = AamModel.load(in_model, None if args.input_dir is None else os.path.abspath(args.input_dir))
 
     model.testReconstruction(15)
+    plt.show()
     AamCreateOrangeData(model, out_datafile)
 
 if __name__ == '__main__':

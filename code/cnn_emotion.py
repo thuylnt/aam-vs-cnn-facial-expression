@@ -287,6 +287,7 @@ class MyKerasFaceAnalyzer(KerasFaceAnalyzerBase):
             input_shape=(1, self._img_dim[0], self._img_dim[1])
         
         model = keras.models.Sequential([keras.Input(shape=input_shape)])
+        model.add(keras.layers.Flatten())   # fix: without Flatten the Dense output is (64,64,7) instead of (7,)
         model.add(keras.layers.Dense(len(self._g_emotion_labels), activation='softmax'))
         
         return model
@@ -313,7 +314,7 @@ def main(argv):
     model_fname = args.model_fname if args.model_fname is not None else 'cnn_face_emotion.model'
     epochs = args.epochs
 
-    analyzer = KerasFaceAnalyzerBase()
+    analyzer = MyKerasFaceAnalyzer()   # fix: KerasFaceAnalyzerBase is abstract (NotImplementedError)
     
     analyzer.prepare_data(input_dir, output_dir)
     analyzer.train(output_dir, model_fname, epochs=epochs)

@@ -64,7 +64,7 @@ class ShapeList(list):
 
     def loadImg(self, idx):
         img_path = list.__getitem__(self, idx).img_path
-        if not os.path.exists(img_path):
+        if not os.path.exists(img_path) and self._datadir is not None:
             img_path = list.__getitem__(self, idx).img_path = os.path.join(self._datadir, os.path.basename(img_path))
         return list.__getitem__(self, idx).loadImg()
 

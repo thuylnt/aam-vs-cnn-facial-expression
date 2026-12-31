@@ -145,7 +145,7 @@ class AamModelViewer(QDialog):
     @pyqtSlot()
     def on_reset(self):
         try:
-            QApplication.setOverrideCursor(QtGui.QCursor(Qt.WaitCursor))
+            QApplication.setOverrideCursor(QtGui.QCursor(Qt.CursorShape.WaitCursor))
             for slider in itertools.chain(self._shape_sliders, self._texture_sliders):
                 slider.setValue(0)
             self.updateShapeParams()
