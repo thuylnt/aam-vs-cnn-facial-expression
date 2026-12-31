@@ -14,3 +14,6 @@ cohn-kanade-organised/*
 *.keras
 *.h5
 *.npy
+
+# generated AAM models (~68 MB, rebuilt by run_all.sh)
+*.model

@@ -1,0 +1,59 @@
+=== SVM (workflow: linear, C=1, max_iter=100) - stratified 2-fold CV (random split) ===
+accuracy (CA): 93.35%   balanced accuracy: 78.18%   macro-F1: 0.833
+confusion matrix (rows=true, cols=predicted): Anger, Disgust, Fear, Happiness, Neutral, Sadness, Surprise
+          Anger Disgu  Fear Happi Neutr Sadne Surpr  recall
+    Anger    34     0     0     0     9     2     0  76%
+  Disgust     1    49     0     0     9     0     0  83%
+     Fear     1     1    14     2     6     0     1  56%
+Happiness     0     0     3    64     2     0     0  93%
+  Neutral     0     0     0     0   590     2     1  99%
+  Sadness     2     0     0     0    13    13     0  46%
+ Surprise     0     0     0     0     5     0    78  94%
+
+=== SVM (linear, C=1, no iteration limit) - stratified 2-fold CV (random split) ===
+accuracy (CA): 93.35%   balanced accuracy: 77.89%   macro-F1: 0.831
+confusion matrix (rows=true, cols=predicted): Anger, Disgust, Fear, Happiness, Neutral, Sadness, Surprise
+          Anger Disgu  Fear Happi Neutr Sadne Surpr  recall
+    Anger    33     0     0     0    10     2     0  73%
+  Disgust     2    49     0     0     8     0     0  83%
+     Fear     1     1    14     2     6     0     1  56%
+Happiness     0     0     3    64     2     0     0  93%
+  Neutral     0     0     0     0   591     1     1  100%
+  Sadness     2     0     0     0    13    13     0  46%
+ Surprise     0     0     0     0     5     0    78  94%
+
+=== SVM (workflow: linear, C=1, max_iter=100) - stratified 10-fold CV (random split) ===
+accuracy (CA): 96.12%   balanced accuracy: 88.13%   macro-F1: 0.913
+confusion matrix (rows=true, cols=predicted): Anger, Disgust, Fear, Happiness, Neutral, Sadness, Surprise
+          Anger Disgu  Fear Happi Neutr Sadne Surpr  recall
+    Anger    38     0     0     0     7     0     0  84%
+  Disgust     1    54     0     0     4     0     0  92%
+     Fear     0     0    20     2     3     0     0  80%
+Happiness     0     0     1    68     0     0     0  99%
+  Neutral     0     0     0     0   589     3     1  99%
+  Sadness     0     0     1     0     8    19     0  68%
+ Surprise     0     0     0     0     4     0    79  95%
+
+=== SVM (linear, C=1, no iteration limit) - stratified 10-fold CV (random split) ===
+accuracy (CA): 96.12%   balanced accuracy: 88.27%   macro-F1: 0.913
+confusion matrix (rows=true, cols=predicted): Anger, Disgust, Fear, Happiness, Neutral, Sadness, Surprise
+          Anger Disgu  Fear Happi Neutr Sadne Surpr  recall
+    Anger    38     0     0     0     7     0     0  84%
+  Disgust     1    54     0     0     4     0     0  92%
+     Fear     0     0    20     2     3     0     0  80%
+Happiness     0     0     1    68     0     0     0  99%
+  Neutral     0     1     0     0   588     3     1  99%
+  Sadness     0     0     1     0     8    19     0  68%
+ Surprise     0     0     0     0     3     0    80  96%
+
+=== SVM (linear, C=1, no iteration limit) - subject-independent 5-fold CV (StratifiedGroupKFold) ===
+accuracy (CA): 96.01%   balanced accuracy: 89.33%   macro-F1: 0.916
+confusion matrix (rows=true, cols=predicted): Anger, Disgust, Fear, Happiness, Neutral, Sadness, Surprise
+          Anger Disgu  Fear Happi Neutr Sadne Surpr  recall
+    Anger    38     0     0     0     7     0     0  84%
+  Disgust     3    52     0     0     4     0     0  88%
+     Fear     0     0    21     2     2     0     0  84%
+Happiness     0     0     1    68     0     0     0  99%
+  Neutral     1     0     0     0   586     5     1  99%
+  Sadness     0     0     0     0     7    21     0  75%
+ Surprise     0     0     0     0     3     0    80  96%

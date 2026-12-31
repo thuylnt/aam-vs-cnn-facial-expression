@@ -10,7 +10,7 @@ import numpy as np
 import cv2
 import pandas as pd
 import matplotlib.pyplot as plt
-import sklearn, sklearn.preprocessing, sklearn.model_selection, sklearn.metrics
+import sklearn, sklearn.preprocessing, sklearn.model_selection, sklearn.metrics, sklearn.utils.class_weight
 # TensorFlow 2.22 sur CPU : avec oneDNN, un pas à batch_size=1 prend ~5 s au lieu de ~40 ms.
 # À définir avant le premier import de keras/tensorflow.
 os.environ.setdefault('TF_ENABLE_ONEDNN_OPTS', '0')
@@ -295,7 +295,328 @@ class MyKerasFaceAnalyzer(KerasFaceAnalyzerBase):
     def _compile_train_model(self, model):
         model.compile(loss='categorical_crossentropy', optimizer='adadelta', metrics=['accuracy'])
 
-def main(argv):
+
+
+# =====================================================================================================
+#  Exercise 4 - my own classifiers
+# =====================================================================================================
+#
+# Problems found in the provided pipeline (and how they are fixed below):
+#   1. main() instantiates the abstract base class -> NotImplementedError. Fixed: --model option.
+#   2. Sample class: Dense applied to a (64,64,1) image gives a (64,64,7) output. Fixed: Flatten.
+#   3. The augmentation model built by _build_data_generator() is never used by fit(). Fixed: the
+#      augmentation layers are now part of the network (active only during training).
+#   4. train_test_split is random over images: the same person (and the neutral/apex frames of the
+#      same sequence) end up both in train and test -> optimistic scores. Fixed: subject-independent
+#      split (StratifiedGroupKFold on subject id) for test AND validation sets.
+#   5. MinMaxScaler is fitted on all images before the split (test data leaks into preprocessing).
+#      Fixed: per-image min-max normalisation (no statistics shared between images).
+#   6. Strong class imbalance (Neutral = 66% of the samples, Fear = 2.8%). Fixed: class weights
+#      ("balanced") in the loss + balanced accuracy / macro-F1 / per-class recall as metrics,
+#      model selection on validation loss (weighted) with early stopping.
+#
+class SubjectAwareFaceAnalyzer(KerasFaceAnalyzerBase):
+    """Data handling shared by my models: subject-independent splits, class weights, augmentation."""
+
+    _n_channels = 1
+    _crop_margin = 0.10        # enlarge the landmark bounding box by 10% on each side
+    _batch_size = 32
+    _test_folds = 3            # 1 fold out of 3 (~33% of the subjects) for the test set
+    _val_folds = 5             # 1 fold out of 5 of the training subjects for validation
+    _seed = 42
+    _patience = 40
+
+    def __init__(self):
+        super().__init__()
+        self._img_dim = (64, 64)
+        self._G_train_fname = 'G_train.npy'
+        self._G_test_fname = 'G_test.npy'
+        self.fig_dir = None
+
+    # ------------------------------------------------------------------ data
+    @property
+    def labels(self):
+        return self._g_emotion_labels
+
+    def _target(self, subject_id, emotion_label):
+        """Class index of a sample (None = discard the sample)."""
+        return self._g_emotion_map.get(emotion_label)
+
+    def _load_samples(self, input_dir):
+        search_pattern = os.path.join(input_dir, 'S[0-9][0-9][0-9]_[0-9][0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]_landmarks.txt')
+        files = sorted(glob.glob(search_pattern))
+        assert len(files) > 0, 'No file found in input directory'
+        X, y, groups = [], [], []
+        for path in files:
+            img, landmarks, _, emotion_label = self._load_ck_sample(path)
+            subject_id = int(re.findall(r'S(\d+)_', os.path.basename(path))[0])
+            target = self._target(subject_id, emotion_label)
+            if target is None:
+                continue
+            x_min, y_min = landmarks.min(axis=0)
+            x_max, y_max = landmarks.max(axis=0)
+            mx, my = self._crop_margin * (x_max - x_min), self._crop_margin * (y_max - y_min)
+            x0, x1 = int(max(0, x_min - mx)), int(min(img.shape[1], x_max + mx))
+            y0, y1 = int(max(0, y_min - my)), int(min(img.shape[0], y_max + my))
+            crop = cv2.resize(img[y0:y1, x0:x1], self._img_dim, interpolation=cv2.INTER_AREA)
+            crop = (crop - crop.min()) / max(crop.max() - crop.min(), 1e-6)   # per-image normalisation
+            crop = np.repeat(crop[..., None], self._n_channels, axis=-1).astype('float32')
+            X.append(crop)
+            y.append(target)
+            groups.append(subject_id)
+        return np.array(X), np.array(y), np.array(groups)
+
+    def _print_balance(self, y, title):
+        counts = np.bincount(y, minlength=len(self.labels))
+        print(title + ' ' + ', '.join('{}: {} ({:.1f}%)'.format(l, c, 100 * c / len(y)) for l, c in zip(self.labels, counts)))
+
+    def _group_split(self, y, groups, n_folds):
+        sgkf = sklearn.model_selection.StratifiedGroupKFold(n_splits=n_folds, shuffle=True, random_state=self._seed)
+        train_idx, test_idx = next(sgkf.split(np.zeros(len(y)), y, groups))
+        return train_idx, test_idx
+
+    def prepare_data(self, input_dir, output_dir, split='subject'):
+        print('Loading data...')
+        X, y, groups = self._load_samples(input_dir)
+        print('Found {} samples from {} subjects, X: {}'.format(len(X), len(np.unique(groups)), X.shape))
+        self._print_balance(y, 'All:')
+        if split == 'subject':
+            train_idx, test_idx = self._group_split(y, groups, self._test_folds)
+            assert not set(groups[train_idx]) & set(groups[test_idx])
+        else:
+            train_idx, test_idx = sklearn.model_selection.train_test_split(
+                np.arange(len(y)), test_size=1 / self._test_folds, stratify=y, random_state=self._seed)
+        print('Split "{}": train {} samples / test {} samples'.format(split, len(train_idx), len(test_idx)))
+        self._print_balance(y[train_idx], 'Train:')
+        self._print_balance(y[test_idx], 'Test:')
+        n = len(self.labels)
+        for arr, fn in ((X[train_idx], self._X_train_fname), (keras.utils.to_categorical(y[train_idx], n), self._Y_train_fname),
+                        (X[test_idx], self._X_test_fname), (keras.utils.to_categorical(y[test_idx], n), self._Y_test_fname),
+                        (groups[train_idx], self._G_train_fname), (groups[test_idx], self._G_test_fname)):
+            np.save(os.path.join(output_dir, fn), arr)
+
+    # ------------------------------------------------------------------ model helpers
+    def _input_shape(self):
+        return (self._img_dim[0], self._img_dim[1], self._n_channels)
+
+    def _augmentation(self):
+        # Small geometric/photometric changes that keep the expression (and the gender) unchanged.
+        return keras.Sequential([
+            # (a stronger augmentation - rotation 11 deg, translation 8%, contrast/brightness 20% - slowed
+            #  learning down too much on this small dataset)
+            keras.layers.RandomFlip('horizontal'),
+            keras.layers.RandomRotation(0.02),            # +/- ~7 degrees
+            keras.layers.RandomTranslation(0.05, 0.05),
+            keras.layers.RandomZoom(0.05),
+            keras.layers.RandomContrast(0.1),
+        ], name='augmentation')
+
+    def _class_weights(self, y):
+        present = np.unique(y)
+        w = sklearn.utils.class_weight.compute_class_weight('balanced', classes=present, y=y)
+        return {int(c): float(v) for c, v in zip(present, w)}
+
+    def _callbacks(self, history_path, append=False):
+        return [keras.callbacks.EarlyStopping(monitor='val_loss', patience=self._patience, restore_best_weights=True),
+                keras.callbacks.ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=12, min_lr=1e-6),
+                keras.callbacks.CSVLogger(history_path, separator=',', append=append)]
+
+    def _fit_model(self, model, X_tr, Y_tr, X_va, Y_va, epochs, history_path):
+        class_weight = self._class_weights(np.argmax(Y_tr, axis=1))
+        print('Class weights:', {self.labels[k]: round(v, 2) for k, v in class_weight.items()})
+        model.fit(X_tr, Y_tr, validation_data=(X_va, Y_va), epochs=epochs, batch_size=self._batch_size,
+                  class_weight=class_weight, shuffle=True, verbose=2, callbacks=self._callbacks(history_path))
+
+    def _new_model(self):
+        keras.backend.clear_session()
+        keras.utils.set_random_seed(self._seed)
+        model = self._build_train_model()
+        self._compile_train_model(model)
+        return model
+
+    # ------------------------------------------------------------------ train / evaluate
+    def train(self, output_dir, model_fname, epochs=150):
+        X, Y = self._load_training_data(output_dir)
+        G = np.load(os.path.join(output_dir, self._G_train_fname))
+        tr, va = self._group_split(np.argmax(Y, axis=1), G, self._val_folds)
+        print('Train/validation (subject-independent): {} / {} samples'.format(len(tr), len(va)))
+        model = self._new_model()
+        model.summary()
+        model_path = os.path.join(output_dir, model_fname)
+        self._fit_model(model, X[tr], Y[tr], X[va], Y[va], epochs, model_path + self._g_fname_ext_model_history)
+        print('Saving model...')
+        model.save(model_path + self._g_fname_ext_model_keras)
+
+    def _savefig(self, name):
+        if self.fig_dir is not None:
+            os.makedirs(self.fig_dir, exist_ok=True)
+            path = os.path.join(self.fig_dir, name + '.png')
+            plt.savefig(path, dpi=110, bbox_inches='tight')
+            print('... figure saved: {}'.format(path))
+        plt.close()
+
+    def display_results(self, output_dir, model_fname):
+        history = pd.read_csv(os.path.join(output_dir, model_fname) + self._g_fname_ext_model_history)
+        fig, ax = plt.subplots(1, 2, figsize=(11, 4))
+        for a, m in zip(ax, ('accuracy', 'loss')):
+            a.plot(history['epoch'], history[m], label='train')
+            a.plot(history['epoch'], history['val_' + m], label='validation')
+            a.set_title('model ' + m)
+            a.set_xlabel('epoch')
+            a.legend()
+        self._savefig(model_fname + '_history')
+
+    def report(self, y_true, y_pred, title, fig_name=None):
+        idx = list(range(len(self.labels)))
+        cm = sklearn.metrics.confusion_matrix(y_true, y_pred, labels=idx)
+        res = {'accuracy': sklearn.metrics.accuracy_score(y_true, y_pred),
+               'balanced_accuracy': sklearn.metrics.balanced_accuracy_score(y_true, y_pred),
+               'macro_f1': sklearn.metrics.f1_score(y_true, y_pred, labels=idx, average='macro', zero_division=0)}
+        txt = ['=== {} ==='.format(title),
+               'accuracy: {accuracy:.2%}   balanced accuracy: {balanced_accuracy:.2%}   macro-F1: {macro_f1:.3f}'.format(**res),
+               'Confusion matrix (rows = true, columns = predicted):',
+               pd.DataFrame(cm, index=self.labels, columns=self.labels).to_string(),
+               sklearn.metrics.classification_report(y_true, y_pred, labels=idx, target_names=self.labels, digits=3, zero_division=0)]
+        txt = '\n'.join(txt)
+        print(txt)
+        if fig_name is not None:
+            self._plot_confusion_matrix(cm, self.labels, normalize=False, title=title)
+            self._savefig(fig_name + '_cm')
+            self._plot_confusion_matrix(cm, self.labels, normalize=True, title=title)
+            self._savefig(fig_name + '_cm_normalized')
+        return res, txt
+
+    def test(self, output_dir, model_fname):
+        model = keras.models.load_model(os.path.join(output_dir, model_fname) + self._g_fname_ext_model_keras)
+        X_test, Y_test = self._load_test_data(output_dir)
+        y_pred = np.argmax(model.predict(X_test, verbose=0), axis=1)
+        res, txt = self.report(np.argmax(Y_test, axis=1), y_pred, '{} - test set'.format(model_fname), fig_name=model_fname + '_test')
+        with open(os.path.join(output_dir, model_fname + '_test_report.txt'), 'w', encoding='utf8') as f:
+            f.write(txt)
+        return res
+
+    def cross_validate(self, input_dir, output_dir, model_fname, n_splits=5, epochs=150):
+        """Subject-independent k-fold cross-validation: every sample is tested exactly once."""
+        X, y, groups = self._load_samples(input_dir)
+        self._print_balance(y, 'All:')
+        Y = keras.utils.to_categorical(y, len(self.labels))
+        y_pred = np.full_like(y, -1)
+        sgkf = sklearn.model_selection.StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=self._seed)
+        for k, (train_idx, test_idx) in enumerate(sgkf.split(X, y, groups)):
+            print('\n##### Fold {}/{}: train {} / test {} samples'.format(k + 1, n_splits, len(train_idx), len(test_idx)))
+            tr, va = self._group_split(y[train_idx], groups[train_idx], self._val_folds)
+            tr, va = train_idx[tr], train_idx[va]
+            model = self._new_model()
+            hist = os.path.join(output_dir, '{}_fold{}{}'.format(model_fname, k, self._g_fname_ext_model_history))
+            self._fit_model(model, X[tr], Y[tr], X[va], Y[va], epochs, hist)
+            y_pred[test_idx] = np.argmax(model.predict(X[test_idx], verbose=0), axis=1)
+            fold_acc = np.mean(y_pred[test_idx] == y[test_idx])
+            print('Fold {} accuracy: {:.2%}'.format(k + 1, fold_acc))
+        res, txt = self.report(y, y_pred, '{} - subject-independent {}-fold CV'.format(model_fname, n_splits), fig_name=model_fname + '_cv')
+        with open(os.path.join(output_dir, model_fname + '_cv_report.txt'), 'w', encoding='utf8') as f:
+            f.write(txt)
+        np.save(os.path.join(output_dir, model_fname + '_cv_predictions.npy'), np.stack([y, y_pred, groups]))
+        return res
+
+
+class CnnFaceAnalyzer(SubjectAwareFaceAnalyzer):
+    """Small VGG-like CNN trained from scratch (64x64 grayscale).
+
+    3 blocks [Conv3x3-BN-ReLU x2, MaxPool, Dropout] (32/64/128 filters) + Conv 256 + global average
+    pooling + Dense 128 + softmax. ~0.6M parameters only: the dataset is tiny (~600 training images),
+    so BatchNorm, Dropout, L2, label smoothing and on-the-fly augmentation fight over-fitting.
+    BatchNorm momentum is lowered to 0.9 (default 0.99): with only ~16 batches per epoch the moving
+    mean/variance lagged far behind the weights and the validation accuracy stayed at ~5% for dozens
+    of epochs (the network predicted a single class in inference mode).
+    """
+
+    def _build_train_model(self):
+        reg = keras.regularizers.l2(1e-4)
+        inputs = keras.Input(shape=self._input_shape())
+        x = self._augmentation()(inputs)
+        for filters in (32, 64, 128):
+            for _ in range(2):
+                x = keras.layers.Conv2D(filters, 3, padding='same', use_bias=False, kernel_regularizer=reg)(x)
+                x = keras.layers.BatchNormalization(momentum=0.9)(x)
+                x = keras.layers.ReLU()(x)
+            x = keras.layers.MaxPooling2D()(x)
+            x = keras.layers.Dropout(0.25)(x)
+        x = keras.layers.Conv2D(256, 3, padding='same', use_bias=False, kernel_regularizer=reg)(x)
+        x = keras.layers.BatchNormalization(momentum=0.9)(x)
+        x = keras.layers.ReLU()(x)
+        x = keras.layers.GlobalAveragePooling2D()(x)
+        x = keras.layers.Dropout(0.5)(x)
+        x = keras.layers.Dense(128, activation='relu', kernel_regularizer=reg)(x)
+        x = keras.layers.Dropout(0.5)(x)
+        outputs = keras.layers.Dense(len(self.labels), activation='softmax')(x)
+        return keras.Model(inputs, outputs, name='cnn_scratch')
+
+    def _compile_train_model(self, model):
+        model.compile(optimizer=keras.optimizers.Adam(1e-3),
+                      loss=keras.losses.CategoricalCrossentropy(label_smoothing=0.05),
+                      metrics=['accuracy'])
+
+
+class TransferFaceAnalyzer(SubjectAwareFaceAnalyzer):
+    """Transfer learning from MobileNetV2 pre-trained on ImageNet (128x128, grey replicated to RGB).
+
+    Phase 1: frozen backbone, only the new softmax head is trained (lr 1e-3).
+    Phase 2: fine-tuning of the last blocks of the backbone with a small learning rate (1e-5);
+             BatchNorm layers stay in inference mode so the ImageNet statistics are kept.
+    """
+
+    _n_channels = 3
+    _head_epochs = 40
+    _n_trainable_backbone_layers = 100   # 50 -> 100: +1.6 pt balanced accuracy
+
+    def __init__(self):
+        super().__init__()
+        self._img_dim = (128, 128)          # 96 -> 128: +3 pt accuracy, +8 pt balanced accuracy
+        self._backbone = None
+
+    def _build_train_model(self):
+        self._backbone = keras.applications.MobileNetV2(input_shape=self._input_shape(), include_top=False,
+                                                        weights='imagenet', alpha=1.0)
+        self._backbone.trainable = False
+        inputs = keras.Input(shape=self._input_shape())
+        x = self._augmentation()(inputs)
+        x = keras.layers.Rescaling(2.0, offset=-1.0)(x)        # [0,1] -> [-1,1] as expected by MobileNetV2
+        x = self._backbone(x, training=False)
+        x = keras.layers.GlobalAveragePooling2D()(x)
+        x = keras.layers.Dropout(0.3)(x)
+        outputs = keras.layers.Dense(len(self.labels), activation='softmax')(x)
+        return keras.Model(inputs, outputs, name='mobilenetv2_transfer')
+
+    def _compile_train_model(self, model, lr=1e-3):
+        model.compile(optimizer=keras.optimizers.Adam(lr),
+                      loss=keras.losses.CategoricalCrossentropy(label_smoothing=0.05),
+                      metrics=['accuracy'])
+
+    def _fit_model(self, model, X_tr, Y_tr, X_va, Y_va, epochs, history_path):
+        class_weight = self._class_weights(np.argmax(Y_tr, axis=1))
+        print('Class weights:', {self.labels[k]: round(v, 2) for k, v in class_weight.items()})
+        print('--- Phase 1: training the classification head (backbone frozen)')
+        h1 = model.fit(X_tr, Y_tr, validation_data=(X_va, Y_va), epochs=min(self._head_epochs, epochs),
+                       batch_size=self._batch_size, class_weight=class_weight, verbose=2,
+                       callbacks=self._callbacks(history_path))
+        print('--- Phase 2: fine-tuning the last {} backbone layers'.format(self._n_trainable_backbone_layers))
+        self._backbone.trainable = True
+        for layer in self._backbone.layers[:-self._n_trainable_backbone_layers]:
+            layer.trainable = False
+        for layer in self._backbone.layers:
+            if isinstance(layer, keras.layers.BatchNormalization):
+                layer.trainable = False
+        self._compile_train_model(model, lr=1e-5 * 3)
+        start = len(h1.history['loss'])
+        model.fit(X_tr, Y_tr, validation_data=(X_va, Y_va), initial_epoch=start, epochs=start + epochs,
+                  batch_size=self._batch_size, class_weight=class_weight, verbose=2,
+                  callbacks=self._callbacks(history_path, append=True))
+
+
+ANALYZERS = {'sample': MyKerasFaceAnalyzer, 'cnn': CnnFaceAnalyzer, 'transfer': TransferFaceAnalyzer}
+
+
+def run(argv, analyzers, default_model_fname):
     plt.close('all')
 
     parser = argparse.ArgumentParser(description='CNN facial analysis')
@@ -303,27 +624,45 @@ def main(argv):
     parser.add_argument('-O', '--output_dir', type=str, default=None, help='output directory')
     parser.add_argument('-M', '--model_fname', type=str, default=None, help='model filename')
     parser.add_argument('-E', '--epochs', type=int, default=1, help='number of epochs (default 1)')
+    parser.add_argument('--model', choices=sorted(analyzers), default='cnn', help='classifier to use (default: cnn)')
+    parser.add_argument('--split', choices=['subject', 'random'], default='subject',
+                        help='train/test split: subject-independent (default) or random over images')
+    parser.add_argument('--cv', type=int, default=0, help='run a subject-independent k-fold cross-validation instead')
 
-    if len(sys.argv)==1:
+    if len(argv) == 1:
         parser.print_help(sys.stderr)
         sys.exit(1)
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv[1:])
     input_dir = os.path.abspath(args.input_dir)
     output_dir = os.path.abspath(args.output_dir) if args.output_dir is not None else os.path.curdir
-    model_fname = args.model_fname if args.model_fname is not None else 'cnn_face_emotion.model'
+    os.makedirs(output_dir, exist_ok=True)
+    model_fname = args.model_fname if args.model_fname is not None else default_model_fname
     epochs = args.epochs
 
-    analyzer = MyKerasFaceAnalyzer()   # fix: KerasFaceAnalyzerBase is abstract (NotImplementedError)
-    
-    analyzer.prepare_data(input_dir, output_dir)
-    analyzer.train(output_dir, model_fname, epochs=epochs)
-    analyzer.display_results(output_dir, model_fname)
-    analyzer.test(output_dir, model_fname)
+    analyzer = analyzers[args.model]()
+    if not isinstance(analyzer, SubjectAwareFaceAnalyzer):
+        # provided sample pipeline (random split, MinMaxScaler, no class weights)
+        analyzer.prepare_data(input_dir, output_dir)
+        analyzer.train(output_dir, model_fname, epochs=epochs)
+        analyzer.display_results(output_dir, model_fname)
+        analyzer.test(output_dir, model_fname)
+        plt.show()
+        return
+
+    analyzer.fig_dir = os.path.join(output_dir, 'figures')
+    if args.cv > 1:
+        analyzer.cross_validate(input_dir, output_dir, model_fname, n_splits=args.cv, epochs=epochs)
+    else:
+        analyzer.prepare_data(input_dir, output_dir, split=args.split)
+        analyzer.train(output_dir, model_fname, epochs=epochs)
+        analyzer.display_results(output_dir, model_fname)
+        analyzer.test(output_dir, model_fname)
+
+
+def main(argv):
+    run(argv, ANALYZERS, 'cnn_face_emotion.model')
+
 
 if __name__ == '__main__':
     main(sys.argv)
-
-
-
-    

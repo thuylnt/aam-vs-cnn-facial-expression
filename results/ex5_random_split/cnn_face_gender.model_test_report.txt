@@ -1,0 +1,14 @@
+=== cnn_face_gender.model - test set ===
+accuracy: 97.39%   balanced accuracy: 96.00%   macro-F1: 0.970
+Confusion matrix (rows = true, columns = predicted):
+        Male  Female
+Male      92       8
+Female     0     207
+              precision    recall  f1-score   support
+
+        Male      1.000     0.920     0.958       100
+      Female      0.963     1.000     0.981       207
+
+    accuracy                          0.974       307
+   macro avg      0.981     0.960     0.970       307
+weighted avg      0.975     0.974     0.974       307
