@@ -1,0 +1,16 @@
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+
+# isolated uv tooling (python, cache, keras weights)
+.tools/
+
+# Cohn-Kanade dataset: not redistributed, keep the folder only
+cohn-kanade-organised/*
+!cohn-kanade-organised/.gitkeep
+
+# large generated artefacts
+*.keras
+*.h5
+*.npy
