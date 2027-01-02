@@ -1,0 +1,6 @@
+[start] apex_cnn 14:16:57
+[done]  apex_cnn 14:32:02  accuracy: 88.03%   balanced accuracy: 83.41%   macro-F1: 0.835
+[start] pair_cnn 14:32:03
+[done]  pair_cnn 14:46:07  accuracy: 88.35%   balanced accuracy: 84.38%   macro-F1: 0.841
+[start] pair_hybrid 14:46:07
+[done]  pair_hybrid 14:58:36  accuracy: 95.47%   balanced accuracy: 94.35%   macro-F1: 0.937

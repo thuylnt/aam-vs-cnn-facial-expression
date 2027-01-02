@@ -1,0 +1,24 @@
+=== cnn_face_emotion.model - subject-independent 5-fold CV ===
+accuracy: 90.69%   balanced accuracy: 81.76%   macro-F1: 0.816
+Confusion matrix (rows = true, columns = predicted):
+           Neutral  Anger  Disgust  Fear  Happiness  Sadness  Surprise
+Neutral        556     18        5     4          0        0        10
+Anger            5     37        3     0          0        0         0
+Disgust          4      4       50     0          1        0         0
+Fear             2      2        0    18          3        0         0
+Happiness        2      2        4     0         61        0         0
+Sadness          8      4        0     1          0       15         0
+Surprise         1      0        0     1          0        0        81
+              precision    recall  f1-score   support
+
+     Neutral      0.962     0.938     0.950       593
+       Anger      0.552     0.822     0.661        45
+     Disgust      0.806     0.847     0.826        59
+        Fear      0.750     0.720     0.735        25
+   Happiness      0.938     0.884     0.910        69
+     Sadness      1.000     0.536     0.698        28
+    Surprise      0.890     0.976     0.931        83
+
+    accuracy                          0.907       902
+   macro avg      0.843     0.818     0.816       902
+weighted avg      0.918     0.907     0.909       902

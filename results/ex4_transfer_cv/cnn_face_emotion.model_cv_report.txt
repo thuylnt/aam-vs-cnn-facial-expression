@@ -1,24 +1,24 @@
 === cnn_face_emotion.model - subject-independent 5-fold CV ===
-accuracy: 93.02%   balanced accuracy: 77.97%   macro-F1: 0.812
+accuracy: 94.57%   balanced accuracy: 82.83%   macro-F1: 0.854
 Confusion matrix (rows = true, columns = predicted):
            Neutral  Anger  Disgust  Fear  Happiness  Sadness  Surprise
-Neutral        582      3        1     0          3        4         0
-Anger           11     30        2     0          0        2         0
-Disgust          4      1       52     0          2        0         0
-Fear             3      1        0    14          5        0         2
-Happiness        0      0        0     0         69        0         0
-Sadness         10      7        0     0          0       11         0
-Surprise         2      0        0     0          0        0        81
+Neutral        586      2        2     0          0        2         1
+Anger            7     34        2     1          0        0         1
+Disgust          3      2       53     0          1        0         0
+Fear             2      0        0    16          4        2         1
+Happiness        1      0        0     2         66        0         0
+Sadness          8      2        1     1          0       16         0
+Surprise         1      0        0     0          0        0        82
               precision    recall  f1-score   support
 
-     Neutral      0.951     0.981     0.966       593
-       Anger      0.714     0.667     0.690        45
-     Disgust      0.945     0.881     0.912        59
-        Fear      1.000     0.560     0.718        25
-   Happiness      0.873     1.000     0.932        69
-     Sadness      0.647     0.393     0.489        28
-    Surprise      0.976     0.976     0.976        83
+     Neutral      0.964     0.988     0.976       593
+       Anger      0.850     0.756     0.800        45
+     Disgust      0.914     0.898     0.906        59
+        Fear      0.800     0.640     0.711        25
+   Happiness      0.930     0.957     0.943        69
+     Sadness      0.800     0.571     0.667        28
+    Surprise      0.965     0.988     0.976        83
 
-    accuracy                          0.930       902
-   macro avg      0.872     0.780     0.812       902
-weighted avg      0.927     0.930     0.925       902
+    accuracy                          0.946       902
+   macro avg      0.889     0.828     0.854       902
+weighted avg      0.943     0.946     0.943       902

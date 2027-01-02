@@ -1,0 +1,16 @@
+=== DINOv2 linear probe dinov2_small - gender - subject-independent 5-fold CV ===
+accuracy: 98.15%   balanced accuracy: 97.86%   macro-F1: 0.979
+Confusion matrix (rows = true, columns = predicted):
+        Male  Female
+Male     292       9
+Female     8     611
+              precision    recall  f1-score   support
+
+        Male      0.973     0.970     0.972       301
+      Female      0.985     0.987     0.986       619
+
+    accuracy                          0.982       920
+   macro avg      0.979     0.979     0.979       920
+weighted avg      0.982     0.982     0.982       920
+
+C per fold: [0.001, 0.001, 0.003, 0.003, 0.001]

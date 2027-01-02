@@ -1,0 +1,14 @@
+=== cnn_face_gender.model - subject-independent 5-fold CV ===
+accuracy: 89.67%   balanced accuracy: 88.06%   macro-F1: 0.882
+Confusion matrix (rows = true, columns = predicted):
+        Male  Female
+Male     251      50
+Female    45     574
+              precision    recall  f1-score   support
+
+        Male      0.848     0.834     0.841       301
+      Female      0.920     0.927     0.924       619
+
+    accuracy                          0.897       920
+   macro avg      0.884     0.881     0.882       920
+weighted avg      0.896     0.897     0.897       920

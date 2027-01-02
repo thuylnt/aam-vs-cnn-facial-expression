@@ -1,0 +1,22 @@
+=== cnn_neutral_apex.model - subject-independent 5-fold CV ===
+accuracy: 88.35%   balanced accuracy: 84.38%   macro-F1: 0.841
+Confusion matrix (rows = true, columns = predicted):
+           Anger  Disgust  Fear  Happiness  Sadness  Surprise
+Anger         35        2     0          0        8         0
+Disgust        3       54     0          0        1         1
+Fear           1        0    16          2        2         4
+Happiness      0        1     2         66        0         0
+Sadness        3        0     2          0       23         0
+Surprise       0        0     3          1        0        79
+              precision    recall  f1-score   support
+
+       Anger      0.833     0.778     0.805        45
+     Disgust      0.947     0.915     0.931        59
+        Fear      0.696     0.640     0.667        25
+   Happiness      0.957     0.957     0.957        69
+     Sadness      0.676     0.821     0.742        28
+    Surprise      0.940     0.952     0.946        83
+
+    accuracy                          0.883       309
+   macro avg      0.842     0.844     0.841       309
+weighted avg      0.886     0.883     0.884       309

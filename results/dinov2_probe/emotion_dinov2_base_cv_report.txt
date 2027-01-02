@@ -1,0 +1,26 @@
+=== DINOv2 linear probe dinov2_base - emotion - subject-independent 5-fold CV ===
+accuracy: 91.46%   balanced accuracy: 84.75%   macro-F1: 0.819
+Confusion matrix (rows = true, columns = predicted):
+           Neutral  Anger  Disgust  Fear  Happiness  Sadness  Surprise
+Neutral        555     10        5     3          0       19         1
+Anger            4     33        2     0          0        6         0
+Disgust          3      2       52     1          0        1         0
+Fear             1      1        0    21          2        0         0
+Happiness        0      0        0     2         67        0         0
+Sadness          5      5        1     0          0       17         0
+Surprise         2      0        0     1          0        0        80
+              precision    recall  f1-score   support
+
+     Neutral      0.974     0.936     0.954       593
+       Anger      0.647     0.733     0.688        45
+     Disgust      0.867     0.881     0.874        59
+        Fear      0.750     0.840     0.792        25
+   Happiness      0.971     0.971     0.971        69
+     Sadness      0.395     0.607     0.479        28
+    Surprise      0.988     0.964     0.976        83
+
+    accuracy                          0.915       902
+   macro avg      0.799     0.848     0.819       902
+weighted avg      0.927     0.915     0.920       902
+
+C per fold: [1.0, 1.0, 1.0, 1.0, 0.003]

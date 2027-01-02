@@ -1,0 +1,65 @@
+[start] ex4_cnn_cv 14:24:29
+[done]  ex4_cnn_cv 14:34:43
+[start] ex4_transfer_cv 14:34:43
+[done]  ex4_transfer_cv 14:52:14
+[start] na_apex_convnext 14:52:14
+[done]  na_apex_convnext 15:07:25
+[start] na_pair_convnext 15:07:25
+[done]  na_pair_convnext 15:21:13
+[start] ex5_cnn_cv 15:21:13
+[done]  ex5_cnn_cv 15:27:44
+[start] ex5_transfer_cv 15:27:44
+[done]  ex5_transfer_cv 15:40:32
+[start] ex5_xception_cv 15:40:32
+[done]  ex5_xception_cv 15:59:30
+[start] ex5_convnext_cv 15:59:30
+[done]  ex5_convnext_cv 16:27:15
+[start] ex4_vit_cv 16:27:15
+[done]  ex4_vit_cv 17:25:43
+[start] ex5_vit_cv 17:25:43
+[done]  ex5_vit_cv 18:22:33
+=== emotion (902 images, subject-independent 5-fold CV, out-of-fold predictions) ===
+model                                                          acc   bal.acc  macroF1     Neutral     Anger   Disgust      Fear Happiness   Sadness  Surprise
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+CNN scratch                                                 89.25%    84.50%    0.804         90%       80%       85%       72%       94%       75%       95%
+MobileNetV2                                                 94.57%    82.83%    0.854         99%       76%       90%       64%       96%       57%       99%
+Xception                                                    93.24%    79.19%    0.820         98%       71%       88%       44%       96%       61%       96%
+ConvNeXt-Tiny                                               94.01%    82.65%    0.857         98%       80%       85%       52%       96%       71%       96%
+ViT-B/16                                                    95.57%    86.40%    0.890         99%       76%       93%       72%       99%       68%       99%
+CNN + landmarks                                             90.69%    81.76%    0.816         94%       82%       85%       72%       88%       54%       98%
+DINOv2-B linear probe                                       91.46%    84.75%    0.819         94%       73%       88%       84%       97%       61%       96%
+Ensemble CNN scratch + MobileNetV2                          95.79%    89.11%    0.905         98%       89%       90%       76%       97%       75%       99%
+Ensemble pretrained CNNs (MobileNetV2, Xception, ConvNeXt)  95.79%    85.44%    0.895        100%       76%       92%       64%       97%       71%       99%
+Ensemble all image models (no landmarks)                    96.78%    89.36%    0.926         99%       84%       93%       76%       99%       75%       99%
+Ensemble all models                                         96.56%    88.52%    0.921         99%       80%       95%       80%       99%       68%       99%
+Ensemble all models + DINOv2                                97.01%    90.02%    0.931        100%       78%       95%       84%      100%       75%       99%
+
+=== gender (920 images, subject-independent 5-fold CV, out-of-fold predictions) ===
+model                                                          acc   bal.acc  macroF1        Male    Female
+-----------------------------------------------------------------------------------------------------------
+CNN scratch                                                 80.76%    80.50%    0.790         80%       81%
+MobileNetV2                                                 90.33%    88.97%    0.890         85%       93%
+Xception                                                    89.67%    88.06%    0.882         83%       93%
+ConvNeXt-Tiny                                               91.30%    91.40%    0.904         92%       91%
+ViT-B/16                                                    96.74%    96.21%    0.963         95%       98%
+DINOv2-B linear probe                                       99.13%    99.01%    0.990         99%       99%
+Ensemble CNN scratch + MobileNetV2                          89.24%    87.14%    0.876         81%       93%
+Ensemble pretrained CNNs (MobileNetV2, Xception, ConvNeXt)  93.15%    92.27%    0.922         90%       95%
+Ensemble all image models (no landmarks)                    94.35%    93.32%    0.935         90%       96%
+
+=== neutral->apex, 6 emotions (309 images, subject-independent 5-fold CV, out-of-fold predictions) ===
+model                                                          acc   bal.acc  macroF1       Anger   Disgust      Fear Happiness   Sadness  Surprise
+---------------------------------------------------------------------------------------------------------------------------------------------------
+CNN scratch, apex only                                      88.03%    83.41%    0.835         84%       93%       52%       97%       82%       92%
+ConvNeXt, apex only                                         86.73%    81.91%    0.815         58%       95%       56%       97%       89%       96%
+CNN scratch, [neutral, apex, diff]                          88.35%    84.38%    0.841         78%       92%       64%       96%       82%       95%
+ConvNeXt, [neutral, apex, diff]                             86.41%    82.27%    0.823         56%       90%       64%       99%       89%       96%
+DINOv2-B probe, f(apex) - f(neutral)                        90.94%    87.41%    0.878         87%       88%       88%       99%       64%       99%
+CNN pair + landmark displacement                            95.47%    94.35%    0.937         96%       95%       84%      100%       96%       95%
+SVM, landmark displacement only                             94.50%    92.98%    0.935         96%       93%       92%       99%       82%       96%
+DINOv2-B probe, diff + landmarks                            93.85%    91.25%    0.918         89%       93%       88%      100%       79%       99%
+Ensemble pair image models (CNN, ConvNeXt, DINOv2 diff)     93.20%    90.41%    0.911         78%       97%       80%      100%       89%       99%
+Ensemble landmark models (CNN hybrid, SVM, DINOv2 diff+lm)  96.12%    94.58%    0.948         93%       95%       84%      100%       96%       99%
+Ensemble all pair models                                    97.41%    96.18%    0.964         96%       98%       88%      100%       96%       99%
+
+ALL DONE
