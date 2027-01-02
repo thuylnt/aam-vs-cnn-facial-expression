@@ -346,7 +346,7 @@ class SubjectAwareFaceAnalyzer(KerasFaceAnalyzerBase):
         search_pattern = os.path.join(input_dir, 'S[0-9][0-9][0-9]_[0-9][0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]_landmarks.txt')
         files = sorted(glob.glob(search_pattern))
         assert len(files) > 0, 'No file found in input directory'
-        X, y, groups = [], [], []
+        X, y, groups, L = [], [], [], []
         for path in files:
             img, landmarks, _, emotion_label = self._load_ck_sample(path)
             subject_id = int(re.findall(r'S(\d+)_', os.path.basename(path))[0])
@@ -364,7 +364,20 @@ class SubjectAwareFaceAnalyzer(KerasFaceAnalyzerBase):
             X.append(crop)
             y.append(target)
             groups.append(subject_id)
+            L.append(self._normalise_landmarks(landmarks))
+        self._landmarks = np.array(L, dtype='float32')     # used by the hybrid model only
         return np.array(X), np.array(y), np.array(groups)
+
+    @staticmethod
+    def _normalise_landmarks(landmarks):
+        """68 (x, y) points -> translation- and scale-free vector of 136 values (centroid 0, RMS radius 1)."""
+        p = np.asarray(landmarks, dtype='float32')
+        p = p - p.mean(axis=0)
+        return (p / np.sqrt((p ** 2).sum(axis=1).mean())).ravel()
+
+    def _inputs(self, X, idx):
+        """Network input(s) for the samples idx (the hybrid model adds the landmarks)."""
+        return X[idx]
 
     def _print_balance(self, y, title):
         counts = np.bincount(y, minlength=len(self.labels))
@@ -399,12 +412,14 @@ class SubjectAwareFaceAnalyzer(KerasFaceAnalyzerBase):
     def _input_shape(self):
         return (self._img_dim[0], self._img_dim[1], self._n_channels)
 
+    _flip = True
+
     def _augmentation(self):
         # Small geometric/photometric changes that keep the expression (and the gender) unchanged.
-        return keras.Sequential([
+        flip = [keras.layers.RandomFlip('horizontal')] if self._flip else []
+        return keras.Sequential(flip + [
             # (a stronger augmentation - rotation 11 deg, translation 8%, contrast/brightness 20% - slowed
             #  learning down too much on this small dataset)
-            keras.layers.RandomFlip('horizontal'),
             keras.layers.RandomRotation(0.02),            # +/- ~7 degrees
             keras.layers.RandomTranslation(0.05, 0.05),
             keras.layers.RandomZoom(0.05),
@@ -501,6 +516,7 @@ class SubjectAwareFaceAnalyzer(KerasFaceAnalyzerBase):
         self._print_balance(y, 'All:')
         Y = keras.utils.to_categorical(y, len(self.labels))
         y_pred = np.full_like(y, -1)
+        proba = np.zeros((len(y), len(self.labels)), dtype='float32')
         sgkf = sklearn.model_selection.StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=self._seed)
         for k, (train_idx, test_idx) in enumerate(sgkf.split(X, y, groups)):
             print('\n##### Fold {}/{}: train {} / test {} samples'.format(k + 1, n_splits, len(train_idx), len(test_idx)))
@@ -508,14 +524,16 @@ class SubjectAwareFaceAnalyzer(KerasFaceAnalyzerBase):
             tr, va = train_idx[tr], train_idx[va]
             model = self._new_model()
             hist = os.path.join(output_dir, '{}_fold{}{}'.format(model_fname, k, self._g_fname_ext_model_history))
-            self._fit_model(model, X[tr], Y[tr], X[va], Y[va], epochs, hist)
-            y_pred[test_idx] = np.argmax(model.predict(X[test_idx], verbose=0), axis=1)
+            self._fit_model(model, self._inputs(X, tr), Y[tr], self._inputs(X, va), Y[va], epochs, hist)
+            proba[test_idx] = model.predict(self._inputs(X, test_idx), verbose=0)
+            y_pred[test_idx] = np.argmax(proba[test_idx], axis=1)
             fold_acc = np.mean(y_pred[test_idx] == y[test_idx])
             print('Fold {} accuracy: {:.2%}'.format(k + 1, fold_acc))
         res, txt = self.report(y, y_pred, '{} - subject-independent {}-fold CV'.format(model_fname, n_splits), fig_name=model_fname + '_cv')
         with open(os.path.join(output_dir, model_fname + '_cv_report.txt'), 'w', encoding='utf8') as f:
             f.write(txt)
         np.save(os.path.join(output_dir, model_fname + '_cv_predictions.npy'), np.stack([y, y_pred, groups]))
+        np.save(os.path.join(output_dir, model_fname + '_cv_proba.npy'), proba)      # for the ensemble
         return res
 
 
@@ -530,10 +548,7 @@ class CnnFaceAnalyzer(SubjectAwareFaceAnalyzer):
     of epochs (the network predicted a single class in inference mode).
     """
 
-    def _build_train_model(self):
-        reg = keras.regularizers.l2(1e-4)
-        inputs = keras.Input(shape=self._input_shape())
-        x = self._augmentation()(inputs)
+    def _conv_trunk(self, x, reg):
         for filters in (32, 64, 128):
             for _ in range(2):
                 x = keras.layers.Conv2D(filters, 3, padding='same', use_bias=False, kernel_regularizer=reg)(x)
@@ -544,12 +559,19 @@ class CnnFaceAnalyzer(SubjectAwareFaceAnalyzer):
         x = keras.layers.Conv2D(256, 3, padding='same', use_bias=False, kernel_regularizer=reg)(x)
         x = keras.layers.BatchNormalization(momentum=0.9)(x)
         x = keras.layers.ReLU()(x)
-        x = keras.layers.GlobalAveragePooling2D()(x)
+        return keras.layers.GlobalAveragePooling2D()(x)
+
+    def _head(self, x, reg):
         x = keras.layers.Dropout(0.5)(x)
         x = keras.layers.Dense(128, activation='relu', kernel_regularizer=reg)(x)
         x = keras.layers.Dropout(0.5)(x)
-        outputs = keras.layers.Dense(len(self.labels), activation='softmax')(x)
-        return keras.Model(inputs, outputs, name='cnn_scratch')
+        return keras.layers.Dense(len(self.labels), activation='softmax')(x)
+
+    def _build_train_model(self):
+        reg = keras.regularizers.l2(1e-4)
+        inputs = keras.Input(shape=self._input_shape())
+        x = self._conv_trunk(self._augmentation()(inputs), reg)
+        return keras.Model(inputs, self._head(x, reg), name='cnn_scratch')
 
     def _compile_train_model(self, model):
         model.compile(optimizer=keras.optimizers.Adam(1e-3),
@@ -574,23 +596,46 @@ class TransferFaceAnalyzer(SubjectAwareFaceAnalyzer):
         self._img_dim = (128, 128)          # 96 -> 128: +3 pt accuracy, +8 pt balanced accuracy
         self._backbone = None
 
+    _model_name = 'mobilenetv2_transfer'
+
+    def _make_backbone(self):
+        return keras.applications.MobileNetV2(input_shape=self._input_shape(), include_top=False,
+                                              weights='imagenet', alpha=1.0)
+
+    def _pool(self, x):
+        return keras.layers.GlobalAveragePooling2D()(x)
+
+    def _rescale(self, x):
+        return keras.layers.Rescaling(2.0, offset=-1.0)(x)     # [0,1] -> [-1,1] (MobileNetV2, Xception, ViT)
+
     def _build_train_model(self):
-        self._backbone = keras.applications.MobileNetV2(input_shape=self._input_shape(), include_top=False,
-                                                        weights='imagenet', alpha=1.0)
+        self._backbone = self._make_backbone()
         self._backbone.trainable = False
         inputs = keras.Input(shape=self._input_shape())
         x = self._augmentation()(inputs)
-        x = keras.layers.Rescaling(2.0, offset=-1.0)(x)        # [0,1] -> [-1,1] as expected by MobileNetV2
+        x = self._rescale(x)
         x = self._backbone(x, training=False)
-        x = keras.layers.GlobalAveragePooling2D()(x)
+        x = self._pool(x)
         x = keras.layers.Dropout(0.3)(x)
         outputs = keras.layers.Dense(len(self.labels), activation='softmax')(x)
-        return keras.Model(inputs, outputs, name='mobilenetv2_transfer')
+        return keras.Model(inputs, outputs, name=self._model_name)
 
     def _compile_train_model(self, model, lr=1e-3):
         model.compile(optimizer=keras.optimizers.Adam(lr),
                       loss=keras.losses.CategoricalCrossentropy(label_smoothing=0.05),
                       metrics=['accuracy'])
+
+    _finetune_lr = 3e-5
+
+    def _unfreeze_backbone(self):
+        """Phase 2: unfreeze the last layers of the backbone, BatchNorm layers stay frozen."""
+        print('--- Phase 2: fine-tuning the last {} backbone layers'.format(self._n_trainable_backbone_layers))
+        self._backbone.trainable = True
+        for layer in self._backbone.layers[:-self._n_trainable_backbone_layers]:
+            layer.trainable = False
+        for layer in self._backbone.layers:
+            if isinstance(layer, keras.layers.BatchNormalization):
+                layer.trainable = False
 
     def _fit_model(self, model, X_tr, Y_tr, X_va, Y_va, epochs, history_path):
         class_weight = self._class_weights(np.argmax(Y_tr, axis=1))
@@ -599,21 +644,176 @@ class TransferFaceAnalyzer(SubjectAwareFaceAnalyzer):
         h1 = model.fit(X_tr, Y_tr, validation_data=(X_va, Y_va), epochs=min(self._head_epochs, epochs),
                        batch_size=self._batch_size, class_weight=class_weight, verbose=2,
                        callbacks=self._callbacks(history_path))
-        print('--- Phase 2: fine-tuning the last {} backbone layers'.format(self._n_trainable_backbone_layers))
-        self._backbone.trainable = True
-        for layer in self._backbone.layers[:-self._n_trainable_backbone_layers]:
-            layer.trainable = False
-        for layer in self._backbone.layers:
-            if isinstance(layer, keras.layers.BatchNormalization):
-                layer.trainable = False
-        self._compile_train_model(model, lr=1e-5 * 3)
+        self._unfreeze_backbone()
+        self._compile_train_model(model, lr=self._finetune_lr)
         start = len(h1.history['loss'])
         model.fit(X_tr, Y_tr, validation_data=(X_va, Y_va), initial_epoch=start, epochs=start + epochs,
                   batch_size=self._batch_size, class_weight=class_weight, verbose=2,
                   callbacks=self._callbacks(history_path, append=True))
 
 
-ANALYZERS = {'sample': MyKerasFaceAnalyzer, 'cnn': CnnFaceAnalyzer, 'transfer': TransferFaceAnalyzer}
+class XceptionFaceAnalyzer(TransferFaceAnalyzer):
+    """Transfer learning from Xception (ImageNet, 224x224, depthwise-separable CNN, 20.9M parameters).
+
+    Same two-phase schedule as MobileNetV2; phase 2 fine-tunes the last ~3 middle-flow blocks and the
+    exit flow. Meant to be run on a GPU (see run_gpu_wsl.sh).
+    """
+    _model_name = 'xception_transfer'
+    _n_trainable_backbone_layers = 40
+
+    def __init__(self):
+        super().__init__()
+        self._img_dim = (224, 224)
+
+    def _make_backbone(self):
+        return keras.applications.Xception(input_shape=self._input_shape(), include_top=False, weights='imagenet')
+
+
+class ViTFaceAnalyzer(TransferFaceAnalyzer):
+    """Vision Transformer ViT-B/16 pre-trained on ImageNet (keras-hub preset), 224x224.
+
+    Not a CNN: the image is cut into 16x16 patches, linearly embedded and processed by 12 self-attention
+    blocks. Included as a comparison point. Phase 1: frozen encoder, linear head on the mean of the
+    output tokens; phase 2: the whole encoder is fine-tuned with a small learning rate (no BatchNorm).
+    """
+    _model_name = 'vit_transfer'
+    _preset = 'vit_base_patch16_224_imagenet'
+    _finetune_lr = 1e-5
+    _head_epochs = 30
+    _batch_size = 16      # 32 runs out of memory (16 GB) when the whole encoder is fine-tuned
+
+    def __init__(self):
+        super().__init__()
+        self._img_dim = (224, 224)
+
+    def _make_backbone(self):
+        import keras_hub
+        return keras_hub.models.ViTBackbone.from_preset(self._preset)
+
+    def _pool(self, x):
+        return keras.layers.GlobalAveragePooling1D()(x)   # mean of the 197 output tokens
+
+    def _unfreeze_backbone(self):
+        print('--- Phase 2: fine-tuning the whole ViT encoder (lr {})'.format(self._finetune_lr))
+        self._backbone.trainable = True
+
+
+class ConvNeXtFaceAnalyzer(TransferFaceAnalyzer):
+    """Transfer learning from ConvNeXt-Tiny (ImageNet, 224x224, 28M parameters).
+
+    A "modernised" CNN that borrows design choices from vision transformers (7x7 depthwise kernels,
+    LayerNorm instead of BatchNorm, GELU, inverted bottlenecks). Phase 2 fine-tunes the last stage.
+    """
+    _model_name = 'convnext_tiny_transfer'
+    _n_trainable_backbone_layers = 50
+    _finetune_lr = 2e-5
+
+    def __init__(self):
+        super().__init__()
+        self._img_dim = (224, 224)
+
+    def _make_backbone(self):
+        return keras.applications.ConvNeXtTiny(input_shape=self._input_shape(), include_top=False,
+                                               weights='imagenet', include_preprocessing=True)
+
+    def _rescale(self, x):
+        return keras.layers.Rescaling(255.0)(x)                # the model normalises [0,255] inputs itself
+
+
+class HybridLandmarkAnalyzer(CnnFaceAnalyzer):
+    """Scratch CNN + the 68 facial landmarks as a second input (cross-validation only: --cv 5).
+
+    The AAM baseline wins because it is given the manually annotated landmarks; this model gives the
+    same geometric information to the CNN. Landmarks are made translation- and scale-free
+    (_normalise_landmarks), go through a small MLP (with Gaussian noise as augmentation) and are
+    concatenated with the image features before the classifier. Horizontal flip is disabled because
+    a flipped image would no longer match its landmarks.
+    """
+    _flip = False
+
+    def _inputs(self, X, idx):
+        return [X[idx], self._landmarks[idx]]
+
+    def _build_train_model(self):
+        reg = keras.regularizers.l2(1e-4)
+        img_in = keras.Input(shape=self._input_shape(), name='image')
+        lm_in = keras.Input(shape=(136,), name='landmarks')
+        x = self._conv_trunk(self._augmentation()(img_in), reg)
+        l = keras.layers.GaussianNoise(0.02)(lm_in)
+        l = keras.layers.Dense(128, activation='relu', kernel_regularizer=reg)(l)
+        l = keras.layers.Dropout(0.3)(l)
+        l = keras.layers.Dense(64, activation='relu', kernel_regularizer=reg)(l)
+        x = keras.layers.Concatenate()([x, l])
+        return keras.Model([img_in, lm_in], self._head(x, reg), name='cnn_landmarks_hybrid')
+
+    def prepare_data(self, *args, **kwargs):
+        sys.exit('The hybrid model is only available with --cv N')
+
+
+# ----------------------------------------------------------------------------------------------------
+#  GPU versions of the two original models (the CPU classes above are left unchanged)
+# ----------------------------------------------------------------------------------------------------
+class GpuTrainingMixin:
+    """GPU training for an existing model class (put it first in the bases).
+
+    - mixed precision: float16 computations on the tensor cores, float32 weights; the softmax output
+      layer is rebuilt in float32 for a numerically safe loss; Keras adds dynamic loss scaling itself.
+    - tf.data input pipeline (shuffle / batch / prefetch) instead of feeding NumPy arrays every step.
+    Architecture, augmentation, class weights, callbacks and the two-phase fine-tuning stay the same.
+    """
+    _mixed_precision = True
+
+    def _new_model(self):
+        keras.backend.clear_session()
+        keras.mixed_precision.set_global_policy('mixed_float16' if self._mixed_precision else 'float32')
+        keras.utils.set_random_seed(self._seed)
+        model = self._build_train_model()
+        last = model.layers[-1]               # Dense softmax classifier, rebuilt in float32
+        out = keras.layers.Dense(last.units, activation='softmax', dtype='float32', name='predictions')(last.input)
+        model = keras.Model(model.inputs, out, name=model.name + '_gpu')
+        self._compile_train_model(model)
+        return model
+
+    def _dataset(self, X, Y, training):
+        import tensorflow as tf
+        ds = tf.data.Dataset.from_tensor_slices((X, Y))
+        if training:
+            ds = ds.shuffle(len(Y), seed=self._seed, reshuffle_each_iteration=True)
+        return ds.batch(self._batch_size).prefetch(tf.data.AUTOTUNE)
+
+    def _fit_model(self, model, X_tr, Y_tr, X_va, Y_va, epochs, history_path):
+        class_weight = self._class_weights(np.argmax(Y_tr, axis=1))
+        print('Class weights:', {self.labels[k]: round(v, 2) for k, v in class_weight.items()})
+        train_ds, val_ds = self._dataset(X_tr, Y_tr, True), self._dataset(X_va, Y_va, False)
+        fit = dict(validation_data=val_ds, class_weight=class_weight, verbose=2, shuffle=False)  # tf.data shuffles
+        if not isinstance(self, TransferFaceAnalyzer):
+            model.fit(train_ds, epochs=epochs, callbacks=self._callbacks(history_path), **fit)
+            return
+        print('--- Phase 1: training the classification head (backbone frozen)')
+        h1 = model.fit(train_ds, epochs=min(self._head_epochs, epochs), callbacks=self._callbacks(history_path), **fit)
+        self._unfreeze_backbone()
+        self._compile_train_model(model, lr=self._finetune_lr)
+        start = len(h1.history['loss'])
+        model.fit(train_ds, initial_epoch=start, epochs=start + epochs,
+                  callbacks=self._callbacks(history_path, append=True), **fit)
+
+
+class CnnGpuFaceAnalyzer(GpuTrainingMixin, CnnFaceAnalyzer):
+    """GPU version of the scratch CNN (same 64x64 architecture and hyper-parameters)."""
+
+
+class TransferGpuFaceAnalyzer(GpuTrainingMixin, TransferFaceAnalyzer):
+    """GPU version of MobileNetV2: also uses the native ImageNet resolution 224x224 (128x128 was a
+    compromise for CPU training time)."""
+
+    def __init__(self):
+        super().__init__()
+        self._img_dim = (224, 224)
+
+
+ANALYZERS = {'sample': MyKerasFaceAnalyzer, 'cnn': CnnFaceAnalyzer, 'transfer': TransferFaceAnalyzer,
+             'xception': XceptionFaceAnalyzer, 'vit': ViTFaceAnalyzer, 'convnext': ConvNeXtFaceAnalyzer,
+             'hybrid': HybridLandmarkAnalyzer, 'cnn_gpu': CnnGpuFaceAnalyzer, 'transfer_gpu': TransferGpuFaceAnalyzer}
 
 
 def run(argv, analyzers, default_model_fname):

@@ -1,0 +1,201 @@
+Học AAM để làm gì
+Hiểu một pipeline thị giác đầy đủ. AAM tách bạch từng bước: căn chỉnh (Procrustes), chuẩn hoá hình dạng (warp về mean shape), biểu diễn (PCA), rồi phân loại. CNN gộp tất cả vào một hộp đen. Hệ thống hiện đại vẫn làm các bước này; ví dụ nhận diện khuôn mặt (ArcFace…) vẫn căn chỉnh theo 5 điểm trước khi đưa ảnh vào mạng.
+
+Tri thức miền đánh bại dữ liệu khi dữ liệu ít. Kết quả của chính bạn: với 920 ảnh, AAM (89% balanced) thắng mọi CNN, và SVM trên độ dịch chuyển landmarks đạt 93%. Đây là bài học về inductive bias mà người làm ở y tế, công nghiệp, hay bất cứ đâu dữ liệu hiếm đều gặp.
+
+Tư duy mô hình sinh, hay "analysis-by-synthesis". Hiểu ảnh bằng cách tự vẽ lại nó cho khớp. Đây là nền móng của inverse graphics và differentiable rendering ngày nay.
+
+Diễn giải được. Mỗi tham số là một kiểu thay đổi có thể nhìn thấy và kéo thử. Các lĩnh vực cần giải thích (y tế, pháp lý) vẫn đánh giá cao điều này.
+
+Ý tưởng AAM trong model hiện đại (ngoài autoencoder)
+Ý tưởng của AAM	Hậu duệ hiện đại
+Shape + texture tuyến tính bằng PCA	3D Morphable Model: Blanz & Vetter 1999, cùng thời AAM, là bản 3D của cùng ý tưởng. Hiện nay là FLAME và BFM, lõi của gần như mọi hệ thống dựng lại và theo dõi khuôn mặt 3D.
+Tham số biểu cảm	DECA (2021) và EMOCA (2022): CNN đoán tham số FLAME từ một ảnh. EMOCA dùng chính tham số biểu cảm đó để nhận diện cảm xúc, tức là đúng bài bạn đang làm, phiên bản 2022.
+Thanh trượt điều khiển khuôn mặt	Blendshapes: 52 blendshape của Apple ARKit, MediaPipe; dùng cho Animoji, VTuber, hoạt hình và game.
+Fitting bằng tối ưu lặp	CNN học đoán thẳng tham số, rồi render lại và so ảnh để tự giám sát (self-supervised). Đây là "AAM fitting" trong đó CNN thay cho vòng lặp tối ưu.
+Tăng tốc fitting	Supervised Descent Method (2013) ra đời khi tìm cách fitting AAM nhanh hơn, và dẫn tới các model tìm landmarks bằng cascaded regression.
+Warp ảnh về hình dạng chuẩn	Spatial Transformer Networks (2015), deformable convolution; First-Order Motion Model (2019) và LivePortrait dùng keypoints kèm warp affine cục bộ để làm ảnh chân dung "cử động", rất giống AAM.
+Tách shape khỏi appearance	Disentangled representations, ví dụ Deforming Autoencoders (2018) học riêng phần biến dạng và phần texture.
+PCA tìm các hướng có thể chỉnh	GANSpace (2020) áp PCA lên không gian latent của GAN để tìm thanh trượt "tuổi", "cười", "xoay đầu", giống hệt thanh trượt của AAM.
+Statistical shape model	Vẫn được dùng trong ảnh y tế (tim, xương, gan), thường làm shape prior ràng buộc output của mạng segmentation để kết quả không ra hình dạng vô lý.
+Tọa độ khuôn mặt avatar	Avatar thế hệ mới (NeRF, Gaussian Splatting) thường được điều khiển bằng tham số biểu cảm FLAME, tức là dùng không gian tham số kiểu AAM làm "cần điều khiển".
+Gợi ý cho bài của bạn
+Nếu muốn một câu kết mạnh trong báo cáo hoặc slide: "AAM thua về tự động hoá (cần landmarks), nhưng không thua về biểu diễn. Các hệ thống hiện đại như EMOCA quay lại đúng ý tưởng của nó: tách hình dạng khỏi vẻ ngoài, rồi dùng tham số biểu cảm để phân loại, chỉ là để CNN làm phần fitting." Kết quả neutral→apex và model lai CNN + landmarks của bạn là bằng chứng thực nghiệm nhỏ cho đúng luận điểm này.
+
+--------------
+
+Bài 3 cho ra gì để so sánh
+Bài 3 không sinh ra ảnh hay model để dùng tiếp, mà cho ra một con số và một ma trận nhầm lẫn: độ chính xác của phương pháp AAM + SVM. Đó chính là baseline, là "điểm chuẩn" mà Bài 4 phải so với.
+
+Bạn thấy kết quả này ở hai chỗ:
+
+Trong Orange: khối Test & Score (accuracy khoảng 93%) và khối Confusion Matrix của workflow .ows.
+Trong file tôi đã chạy: results/ex3_aam_svm_results.txt (và log ex3_aam_svm.log):
+đúng cấu hình workflow (2-fold): 93.4% accuracy / 78.2% balanced accuracy;
+5-fold chia theo người (cách công bằng để so với CNN): 96.0% / 89.3%, macro-F1 0.913–0.916;
+recall từng lớp: Neutral 99, Happiness 99, Surprise 96, Disgust 88, Anger 84, Fear 84, Sadness 75.
+Bài 4: xây dựng gì
+Mục đích: xây một CNN nhận dạng cảm xúc (7 lớp) trực tiếp từ ảnh khuôn mặt, rồi so với baseline AAM của Bài 3.
+
+Khác biệt cốt lõi giữa hai cách tiếp cận:
+
+AAM (Bài 3): cần 68 điểm mốc do người đánh dấu tay, sau đó tự thiết kế đặc trưng (Procrustes, PCA) và phân loại bằng SVM.
+CNN (Bài 4): chỉ cần ảnh; mạng tự học đặc trưng từ pixel.
+Câu hỏi của bài là: CNN không cần điểm mốc có đạt được mức của AAM không?
+
+Những gì đã làm:
+
+Sửa lỗi trong cnn_emotion.py của giảng viên.
+Viết CNN train từ đầu và MobileNetV2 dùng transfer learning.
+Sau đó thử thêm Xception, ConvNeXt, CNN kết hợp điểm mốc, ViT và DINOv2.
+Đánh giá bằng 5-fold chia theo người và balanced accuracy, vì lớp Neutral chiếm 66%.
+Kết quả chính (balanced accuracy):
+
+Model	Balanced acc
+AAM (baseline)	89.3%
+CNN tự train	khoảng 85%
+MobileNetV2	khoảng 83%
+Xception	khoảng 79%
+ConvNeXt	khoảng 83%
+Chưa CNN nào thuần ảnh vượt được AAM. Lý do là AAM được "cho sẵn" điểm mốc, mà biểu cảm thể hiện chủ yếu qua hình dạng khuôn mặt. Khi đưa thêm điểm mốc vào CNN, ở thí nghiệm neutral→apex, kết quả vượt AAM.
+
+Bài 5: mục đích
+Nhận dạng giới tính (Nam/Nữ) bằng CNN trên cùng bộ ảnh. Nhãn giới tính lấy từ bảng cohn_kanade_gender_update.py, vì bộ dữ liệu không có sẵn nhãn này.
+
+Bài học chính là rò rỉ danh tính. Mỗi người có nhiều ảnh:
+
+Nếu chia ngẫu nhiên theo ảnh, mạng nhận ra người đã gặp rồi trả về giới tính của người đó, nên điểm rất cao (khoảng 97%) nhưng giả tạo.
+Chia theo người (người trong tập test chưa từng xuất hiện khi train) mới đo đúng khả năng đoán giới tính của khuôn mặt lạ.
+Kết quả chia theo người (balanced accuracy):
+
+Model	Balanced acc
+CNN tự train	khoảng 80–82%
+MobileNetV2	khoảng 89%
+DINOv2 (pretrained, chỉ train lớp phân loại)	khoảng 99%
+Đoán toàn "Nữ" (so sánh)	50%
+Bài 5 không có baseline AAM như Bài 4. Nó so các CNN với nhau, và so giữa cách chia ngẫu nhiên với cách chia theo người.
+
+-------------------
+
+Đúng hướng, nhưng cần chỉnh lại con số.
+
+1. Kết quả của file .ows
+
+Chạy workflow .ows đúng như giảng viên cấu hình (chia 2 fold ngẫu nhiên theo ảnh) cho 93.4% accuracy / 78.2% balanced accuracy. Đây là con số bạn thấy trong Orange.
+89.3% là balanced accuracy khi tôi chạy cùng SVM đó nhưng dùng 5 fold chia theo người (accuracy 96.0%). Tôi dùng cách chia này để so sánh công bằng với CNN, vì mọi CNN trong Bài 4 cũng được đánh giá cùng cách.
+Vì vậy trong báo cáo nên ghi cả hai con số, nhưng so CNN với 96.0% / 89.3% (cùng cách đánh giá).
+
+2. Bài 4 dùng CNN để so với kết quả này? Đúng. Bài 4 hỏi: CNN học trực tiếp từ ảnh, không có 68 điểm mốc đánh dấu tay, có đạt được mức của AAM + SVM không?
+
+3. Dùng nhiều model có ảnh hưởng gì không?
+Không sao, thậm chí còn tốt hơn. Đề chỉ yêu cầu CNN-based và không giới hạn số model. Nhiều model giúp phần so sánh và phân tích sâu hơn. Chỉ cần lưu ý:
+
+Nêu rõ model chính. Ví dụ: CNN tự train và MobileNetV2 là hai cách tiếp cận cốt lõi; Xception, ConvNeXt và CNN kết hợp điểm mốc là phần mở rộng.
+ViT và DINOv2 không phải CNN. Nên xếp vào mục "đối chứng", không coi là câu trả lời cho yêu cầu của bài.
+Thí nghiệm neutral→apex là bài toán khác (6 lớp, cần ảnh neutral của cùng người). Nên để ở mục riêng và không so trực tiếp với 89.3%.
+Báo cáo và slide sẽ dài hơn, nên gom vào một bảng tổng hợp và rút ra vài kết luận chính.
+4. MobileNetV2 dùng cho bài nào?
+Cho cả Bài 4 và Bài 5. Đây là model transfer learning (pretrained ImageNet):
+
+Bài 4 (cảm xúc): khoảng 94.6% accuracy / 82.8% balanced, bản mới chạy trên GPU với ảnh 224×224.
+Bài 5 (giới tính): khoảng 90.3% / 89.0%.
+CNN tự train cũng được dùng cho cả hai bài. Bài 5 chỉ thay nhãn cảm xúc bằng nhãn giới tính, còn kiến trúc model dùng lại từ Bài 4.
+
+-----------------------
+
+Ensemble của mình là soft voting: lấy trung bình xác suất dự đoán của nhiều model, rồi chọn lớp có xác suất trung bình cao nhất. Không phải train thêm gì, và kết quả ensemble đo được bằng đúng cách đánh giá như từng model.
+
+Vì sao làm được mà không rò rỉ dữ liệu
+
+Mọi model đều dùng cùng 5 fold chia theo người, cùng seed và cùng thứ tự ảnh.
+Mỗi lần CV, model lưu xác suất dự đoán cho các ảnh ở fold test vào file *_cv_proba.npy. Đây là dự đoán out-of-fold: mỗi ảnh chỉ được dự đoán bởi model chưa từng thấy nó.
+ensemble.py đọc các file đó, kiểm tra thứ tự ảnh khớp nhau, rồi lấy trung bình.
+Các tổ hợp được chọn sẵn từ trước, không dò xem tổ hợp nào điểm cao nhất rồi mới chọn. Nhờ vậy điểm không bị thiên lạc quan.
+Kết quả hiện có (ViT còn đang chạy, nên các tổ hợp có ViT chưa tính)
+
+Cảm xúc, 7 lớp:
+
+Acc	Balanced
+CNN tự train (tốt nhất khi đứng riêng)	89.3%	84.5%
+Ensemble CNN tự train + MobileNetV2	95.8%	89.1%
+Ensemble MobileNetV2 + Xception + ConvNeXt	95.8%	85.4%
+AAM (baseline)	96.0%	89.3%
+Kết quả đáng chú ý nhất: ghép 2 model gốc của bài (CNN tự train + MobileNetV2) đã gần bằng AAM (89.1% so với 89.3%), dù không dùng điểm mốc. Hai model này bổ sung cho nhau: CNN tự train giỏi các lớp hiếm (Sadness, Anger), còn MobileNetV2 giỏi Neutral.
+
+Giới tính: ensemble 3 CNN pretrained đạt 93.2% / 92.3%, tốt hơn từng CNN (tốt nhất là ConvNeXt 91.4%), nhưng vẫn kém DINOv2 đứng riêng (99.0%).
+
+Neutral→apex, 6 lớp: ensemble toàn bộ các model dùng cặp ảnh đạt 97.4% / 96.2%, cao nhất trong mọi thí nghiệm, nhỉnh hơn model tốt nhất đứng riêng (CNN + điểm mốc, 94.4%).
+
+Lưu ý khi trình bày
+
+Ensemble tốn chi phí gấp nhiều lần lúc dự đoán, vì phải chạy tất cả model.
+Các tổ hợp có DINOv2 hay ViT không còn thuần CNN.
+Khi ViT chạy xong, run_gpu_wsl.sh sẽ tự chạy lại ensemble.py và ghi kết quả đầy đủ vào results/ensemble_results.txt.
+
+------------------
+
+DINOv2
+DINOv2 là gì?
+
+Là một Vision Transformer (ViT) do Meta công bố năm 2023.
+Được train không cần nhãn (self-supervised) trên 142 triệu ảnh: mô hình tự học cách biểu diễn ảnh, không ai bảo nó ảnh nào là gì.
+Kết quả là một bộ trích đặc trưng "đa năng": đưa một ảnh vào, nhận ra một vector mô tả nội dung ảnh.
+Cách dùng: linear probe
+
+Đóng băng hoàn toàn DINOv2, không train lại phần nào của nó.
+Mỗi ảnh cho ra một vector đặc trưng, gồm token CLS và trung bình 256 patch token.
+Chỉ train một logistic regression (bộ phân loại tuyến tính) trên các vector đó. Hệ số điều chuẩn C được chọn bằng CV lồng bên trong, chỉ dùng người thuộc tập train.
+Đánh giá bằng đúng 5 fold chia theo người như các CNN.
+Ý nghĩa: phép thử này đo xem đặc trưng chung của một model lớn đã chứa sẵn bao nhiêu thông tin về cảm xúc hay giới tính, khi chưa hề được dạy trên CK+.
+
+Kết quả (bản base):
+
+Bài	Balanced acc
+Cảm xúc	84.8%, ngang các CNN đã fine-tune
+Giới tính	99.0%, vượt xa mọi CNN (80–91%)
+Giới tính là đặc điểm chung của khuôn mặt, nên model học từ 142 triệu ảnh đã "biết" sẵn. Cảm xúc thì tinh tế hơn và phụ thuộc vào hình học khuôn mặt, nên không vượt được AAM.
+
+Lưu ý: DINOv2 không phải CNN. Trong báo cáo, nó chỉ nên được xếp vào nhóm đối chứng.
+
+Neutral → apex
+Ý tưởng:
+
+Trong CK+, 309 chuỗi quay (bỏ Contempt) có cả khung đầu (mặt bình thường) và khung cuối (biểu cảm rõ nhất) của cùng một người.
+Biểu cảm chính là phần thay đổi giữa hai khung này.
+Đưa cả hai khung vào giúp loại bỏ phần lớn thông tin về danh tính (dáng mặt, nếp nhăn, râu) vốn gây nhiễu.
+Cách làm:
+
+Bài toán có 6 lớp cảm xúc, không có Neutral.
+Hai ảnh được cắt bằng cùng một khung nên ảnh hiệu khớp nhau.
+Có hai loại đầu vào:
+ảnh 3 kênh: [neutral, apex, apex − neutral];
+độ dịch chuyển của 68 điểm mốc: vị trí lúc apex trừ vị trí lúc neutral, sau khi đã chuẩn hoá.
+Kết quả (balanced accuracy):
+
+Model	Balanced acc
+CNN chỉ dùng ảnh apex	83.4%
+CNN dùng cặp ảnh	84.4% (thêm ảnh neutral chỉ giúp khoảng 1 điểm)
+SVM chỉ dùng độ dịch chuyển điểm mốc	93.0%
+CNN dùng cặp ảnh + độ dịch chuyển	94.4%, model đơn lẻ tốt nhất
+Ensemble tất cả	96.2%
+Kết luận: tín hiệu mạnh nhất là chuyển động hình học của điểm mốc. Điều này cũng giải thích vì sao AAM thắng các CNN thuần ảnh.
+
+Hạn chế:
+
+Bài này dễ hơn Bài 4 vì không có lớp Neutral.
+Khi dự đoán cần có ảnh neutral của chính người đó, cùng với điểm mốc chính xác. Cách này hợp với video, không dùng được cho một ảnh đơn lẻ.
+Các model có được chạy cho cả Bài 4 và Bài 5 không?
+Không hoàn toàn.
+
+Model	Bài 4 (cảm xúc)	Bài 5 (giới tính)
+CNN tự train	✅	✅
+MobileNetV2	✅	✅
+Xception	✅	✅
+ConvNeXt-Tiny	✅	✅
+ViT-B/16	⏳ đang chạy	⏳ chạy sau
+DINOv2 linear probe	✅	✅
+CNN + điểm mốc (hybrid)	✅	❌ không chạy
+Ensemble	✅	✅ (các tổ hợp không có hybrid)
+Neutral→apex	✅ (bài con riêng, 6 lớp)	❌ không áp dụng
+Hybrid không chạy cho giới tính là do lựa chọn khi thiết kế. Điểm mốc chủ yếu mã hoá biểu cảm; giới tính liên quan nhiều hơn tới kết cấu (texture) của khuôn mặt. Nếu muốn đủ bộ cho Bài 5 thì vẫn có thể thêm, nhưng kỹ thuật này khó giúp được nhiều.
+Neutral→apex không có nghĩa với giới tính, vì giới tính không thay đổi giữa hai khung hình.

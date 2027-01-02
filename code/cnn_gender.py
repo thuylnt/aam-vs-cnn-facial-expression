@@ -47,7 +47,29 @@ class TransferGenderAnalyzer(GenderTargetMixin, TransferFaceAnalyzer):
     pass
 
 
-GENDER_ANALYZERS = {'cnn': CnnGenderAnalyzer, 'transfer': TransferGenderAnalyzer}
+class XceptionGenderAnalyzer(GenderTargetMixin, XceptionFaceAnalyzer):
+    pass
+
+
+class ViTGenderAnalyzer(GenderTargetMixin, ViTFaceAnalyzer):
+    pass
+
+
+class ConvNeXtGenderAnalyzer(GenderTargetMixin, ConvNeXtFaceAnalyzer):
+    pass
+
+
+class CnnGpuGenderAnalyzer(GenderTargetMixin, CnnGpuFaceAnalyzer):
+    pass
+
+
+class TransferGpuGenderAnalyzer(GenderTargetMixin, TransferGpuFaceAnalyzer):
+    pass
+
+
+GENDER_ANALYZERS = {'cnn': CnnGenderAnalyzer, 'transfer': TransferGenderAnalyzer,
+                    'xception': XceptionGenderAnalyzer, 'vit': ViTGenderAnalyzer, 'convnext': ConvNeXtGenderAnalyzer,
+                    'cnn_gpu': CnnGpuGenderAnalyzer, 'transfer_gpu': TransferGpuGenderAnalyzer}
 
 
 def main(argv):

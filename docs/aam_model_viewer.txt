@@ -1,0 +1,28 @@
+Không cố định đâu. Con số 10 chỉ là giới hạn giao diện của viewer, còn model thật có nhiều tham số hơn.
+
+Vì sao chỉ thấy 10: trong aam_model_viewer.py (dòng 127–128) có hai dòng:
+
+
+self._n_shape_params   = min(model.getNumShapeParams(), 10)
+self._n_texture_params = min(model.getNumTextureParams(), 10)
+Tức là viewer chỉ vẽ tối đa 10 thanh trượt cho mỗi loại để cửa sổ không quá dài. Các tham số còn lại bị đặt bằng 0.
+
+Số tham số thật trong model của bạn: 32 cho shape và 155 cho texture. Số này không cố định với AAM mà do lúc train chọn giữ đủ thành phần để giải thích 98% phương sai (--n_components_shape và --n_components_texture mặc định là 0.98 trong aam_pca_train.py). Đổi tỉ lệ hoặc đổi dataset thì số này sẽ khác.
+
+10 thanh đầu cũng là 10 thành phần quan trọng nhất, vì PCA xếp chúng theo phương sai giảm dần:
+
+10 thành phần đầu giải thích (%)	Tổng 10	Toàn bộ
+Shape (32)	27.2, 24.1, 10.5, 5.8, 5.3, 3.5, 3.3, 2.6, 2.1, 2.0	86%	98%
+Texture (155)	66.3, 5.1, 3.5, 2.5, 2.1, 1.6, 1.2, 1.0, 0.9, 0.8	85%	98%
+Vì vậy 10 thanh trượt đã điều khiển được khoảng 85% sự thay đổi của khuôn mặt.
+
+Vì sao không có tên: PCA là phương pháp không giám sát. Nó chỉ tìm các hướng mà dữ liệu thay đổi nhiều nhất và đánh số 0, 1, 2… theo độ quan trọng; nó không biết các hướng đó có nghĩa gì. Tên phải do người đặt, bằng cách kéo từng thanh trượt và quan sát.
+
+Những gì thường thấy với khuôn mặt, nhưng bạn nên kéo thử để tự kiểm chứng trên model này:
+
+Shape 0–1 (hơn 50% cộng lại): thường là xoay hoặc nghiêng đầu còn sót lại sau Procrustes, độ rộng/dài khuôn mặt, và há miệng (Surprise).
+Texture 0 (66%, một mình chiếm 2/3): gần như chắc chắn là độ sáng/tương phản tổng thể của ảnh, do ánh sáng khi quay, không phải biểu cảm.
+Các thành phần sau: thường là những thứ cụ thể hơn như nếp nhăn mũi (Disgust), rãnh cười (Happiness), râu, kính.
+Một thành phần thường trộn nhiều hiệu ứng nên khó đặt tên gọn. Đó cũng là lý do bộ phân loại cần cả 187 số, không chỉ vài số đầu.
+
+Phạm vi mỗi thanh trượt: ±3 lần độ lệch chuẩn của thành phần đó (hàm initSliderRanges, giá trị 3*sqrt(explained_variance_)). Trong khoảng này, khuôn mặt vẫn còn "hợp lý" theo dữ liệu đã học.

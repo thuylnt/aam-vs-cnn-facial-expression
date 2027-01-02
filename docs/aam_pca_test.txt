@@ -1,0 +1,149 @@
+6 hình đó không phải là "đoán mặt". aam_pca_test.py chỉ nén rồi dựng lại một khuôn mặt đã có sẵn trong tập train, để xem model AAM biểu diễn khuôn mặt tốt đến đâu.
+
+6 hình là gì
+Trong aam_pca_test.py, hàm main gọi lần lượt 6 hàm vẽ:
+
+#	Hàm	Nội dung
+1	displayTextureModel()	Texture model: ô đầu là mean texture (khuôn mặt trung bình, đã được warp về hình dạng trung bình), 5 ô còn lại là 5 thành phần PCA texture đầu tiên (các kiểu thay đổi độ sáng/vân da chính).
+2	displayShapeModel()	Shape model: ô đầu là mean shape (68 điểm trung bình), 5 ô còn lại là 5 thành phần PCA shape đầu tiên, vẽ thành mũi tên đỏ chỉ hướng các điểm di chuyển (ví dụ: xoay đầu, há miệng, nhướng mày).
+3	testReconstruction(n, None, None)	Dựng lại ảnh số n bằng toàn bộ thành phần shape và texture: gần như giống hệt ảnh gốc.
+4	testReconstruction(n, 3, None)	Chỉ giữ 3 thành phần shape, giữ toàn bộ texture.
+5	testReconstruction(n, None, 3)	Giữ toàn bộ shape, chỉ giữ 3 thành phần texture.
+6	testReconstruction(n, 3, 3)	Chỉ giữ 3 + 3 thành phần, nên ảnh dựng lại rất giống "mặt trung bình".
+Mỗi hình 3–6 có 4 ô:
+
+ảnh gốc (đã crop);
+ảnh dựng lại đầy đủ;
+shape dựng lại (68 chấm đỏ);
+texture dựng lại.
+So hình 3 với hình 4, 5, 6 sẽ thấy mỗi thành phần PCA giữ lại bao nhiêu thông tin.
+
+1. AAM có theo bài báo gốc không?
+Đúng, đây là AAM cổ điển dựa trên PCA, không phải model hiện đại (không có deep learning, không có 3DMM):
+
+Ý tưởng gốc là của Cootes, Edwards & Taylor, "Active Appearance Models" (ECCV 1998; bản PAMI 2001).
+Cách viết trong code theo đúng ký hiệu của Matthews & Baker, "Active Appearance Models Revisited" (IJCV 2004). Ví dụ: s0 là mean shape, p là tham số shape, A0 là mean texture, λ là tham số texture, W(x;p) là phép warp piecewise-affine, N(x;q) là phép biến đổi toàn cục.
+Giống Matthews & Baker, shape và texture có hai PCA riêng. Cootes gốc thì gộp chúng thêm một lần PCA nữa, gọi là combined appearance.
+Tôi nhận ra hai bài báo này qua ký hiệu trong code. Trong thư mục không có file nào trích dẫn trực tiếp.
+
+Code này chỉ có phần xây model, không có phần fitting, tức là bước tự tìm 68 điểm trên một ảnh mới bằng thuật toán tối ưu. Trong aam_base.py và aam_pca.py không có hàm fit nào. Tọa độ 68 điểm luôn lấy từ file _landmarks.txt do CK+ cung cấp (đánh dấu sẵn).
+
+2. Đầu vào của aam_pca_test.py và Procrustes
+Đầu vào không phải là một ảnh bất kỳ. Script nhận 3 tham số:
+
+aam_model: file model đã train. File này lưu cả danh sách các shape dùng để train (68 điểm và tên ảnh).
+--input_dir: thư mục ảnh, để tải ảnh theo tên đã lưu.
+--n (mặc định 6): chỉ số của một mẫu trong tập train. Thứ tự này là thứ tự glob lúc train, không theo tên file.
+Vì vậy, đây là phép thử nén/giải nén (encode → decode) trên chính dữ liệu train, không phải dự đoán trên khuôn mặt mới.
+
+68 điểm đưa vào là tọa độ gốc trong ảnh, rồi được Procrustes ngay bên trong script. Trong testReconstruction (file aam_base.py):
+
+Shape: retrieveShapeData(n) lấy 68 điểm gốc rồi gọi getAlignedPoints(dst_shape=mean_shape). Bước này dùng Procrustes để khớp chúng về mean shape, tức là bỏ tịnh tiến, tỉ lệ và xoay. Sau đó chiếu lên PCA shape để có p.
+Texture: ảnh được warp về mean shape. Có hai bước: một phép affine toàn cục khớp mean shape với 68 điểm gốc, rồi piecewise-affine trên lưới tam giác Delaunay. Các pixel bên trong mặt nạ khuôn mặt được chiếu lên PCA texture để có λ.
+Cắt bớt thành phần (chỉ giữ 3 hay tất cả), rồi render() dựng ngược p thành shape và λ thành texture, sau đó warp texture lên shape.
+Lúc train (loadDirCohnKanade trong shape_list.py), toàn bộ các shape đã qua Generalized Procrustes Analysis: lặp căn chỉnh tối đa 10 lần để tìm mean shape. Mean shape này là mốc mà bước 1 ở trên căn chỉnh theo.
+
+Bài 3 cũng dùng đúng chuỗi này để lấy đặc trưng phân loại: aam_orange_data_builder.py tính p và λ cho mọi ảnh từ landmarks có sẵn. Đây là lý do AAM có lợi thế so với CNN: nó được dùng 68 điểm do người đánh dấu tay.
+
+----------------
+
+1. Đầu vào là 68 điểm gốc của ảnh thứ n (mặc định 6), đúng. Nhưng model còn dùng cả pixel của ảnh đó.
+
+Shape: 68 điểm gốc được Procrustes, rồi chiếu lên PCA shape.
+Texture: dựa vào 68 điểm, ảnh được warp về mean shape; các pixel bên trong khuôn mặt được chiếu lên PCA texture.
+Nếu chỉ có 68 điểm thì không dựng lại được khuôn mặt, chỉ dựng lại được hình dạng.
+
+2. "Procrustes" khác "calibrate". Procrustes là tên một phương pháp cụ thể: căn chỉnh (align) shape này về shape kia bằng bình phương tối thiểu, bỏ đi tịnh tiến, tỉ lệ và góc xoay. Còn "calibrate" thường chỉ hiệu chỉnh camera hoặc hiệu chỉnh xác suất. Nếu muốn dùng từ chung thì nói "align" hoặc "chuẩn hoá hình dạng".
+
+3. Hai hình đầu chính là model, không phải "không liên quan tới model". AAM dựa trên PCA gồm đúng hai thứ: mean và các thành phần chính.
+
+Hình texture: mặt trung bình và 5 thành phần texture đầu tiên.
+Hình shape: shape trung bình và 5 thành phần shape đầu tiên.
+Mọi khuôn mặt được biểu diễn bằng trung bình cộng tổ hợp các thành phần đó.
+
+Về "chưa bao gồm tập test": AAM được build trên toàn bộ 920 ảnh. Bài 3 chạy aam_pca_train.py trên cả thư mục và không chia train/test. Điều này chấp nhận được vì AAM không dùng nhãn cảm xúc, chỉ học hình dạng và texture. Việc chia train/test chỉ diễn ra ở bước sau, khi bộ phân loại (trong Orange) học trên các tham số AAM. Vì vậy ảnh n=6 cũng nằm trong dữ liệu đã dùng để build model, và phép thử này đo mức nén/dựng lại, không đo khả năng tổng quát hoá.
+
+4 hình sau thì bạn hiểu đúng: đó là dựng lại ảnh n từ tham số shape và texture của nó, lần lượt với đầy đủ thành phần, chỉ 3 thành phần shape, chỉ 3 thành phần texture, và 3 + 3.
+
+---------
+
+Đúng vậy: model lấy ảnh vào rồi tái tạo lại chính ảnh đó. Điểm đáng chú ý là ảnh được tái tạo từ rất ít con số, nên đây là một phép thử nén, không phải dự đoán.
+
+Giống nén ảnh JPEG:
+
+
+ảnh n + 68 điểm  ──(encode)──►  32 số p + 155 số λ  ──(decode)──►  ảnh tái tạo
+(hàng nghìn pixel)                (187 con số)                       (so với ảnh gốc)
+Encode: Procrustes và chiếu PCA biến cả khuôn mặt thành 187 tham số: 32 cho shape, 155 cho texture.
+Decode: render() dựng lại khuôn mặt chỉ từ 187 số đó.
+Mục đích: nếu ảnh tái tạo giống ảnh gốc, tức là 187 số này đã giữ gần đủ thông tin khuôn mặt, kể cả biểu cảm.
+Vì sao cần kiểm tra điều này: 187 tham số p và λ chính là đặc trưng (features) đưa vào bộ phân loại cảm xúc ở bài 3. Bộ phân loại không nhìn ảnh, chỉ nhìn 187 con số này. Phép thử tái tạo là cách để thấy tận mắt rằng các con số đó có ý nghĩa.
+
+Bốn hình tái tạo trả lời câu hỏi: cần bao nhiêu số là đủ?
+
+Hình	Dùng	Thấy gì
+3	toàn bộ 32 + 155	gần như giống hệt ảnh gốc, tức là nén gần như không mất thông tin
+4	3 shape + toàn bộ texture	hình dạng bị kéo về dáng trung bình, ví dụ miệng há ít đi
+5	toàn bộ shape + 3 texture	hình dạng đúng nhưng da và nếp nhăn mờ, trông như "mặt ai đó"
+6	3 + 3	gần thành mặt trung bình, mất gần hết biểu cảm và danh tính
+Từ đó rút ra: biểu cảm nằm ở cả shape lẫn texture, và cần nhiều hơn 3 thành phần mới giữ được.
+
+Một điểm dễ nhầm: AAM "đầy đủ" còn có bước fitting, tức là tự tìm 68 điểm trên một ảnh mới chưa có landmarks. Code của thầy không có bước này. Ở đây 68 điểm luôn lấy từ file đánh dấu tay, nên model chỉ làm đúng việc encode rồi decode như trên.
+
+----------------
+
+Bạn nói đúng với đoạn code trong bài này. Còn AAM nói chung thì có ý nghĩa thực tế lớn hơn, chỉ là code của thầy bỏ đi đúng phần làm nên giá trị đó.
+
+Phần bạn nói đúng: aam_pca_test.py chỉ là một phép encode rồi decode lại, bản thân nó chỉ dùng để kiểm tra model. Nó cần sẵn ảnh và 68 điểm đánh dấu tay, nên không dùng được cho một ảnh mới ngoài đời.
+
+Nhưng AAM có 3 giá trị thực tế:
+
+Encode ra đặc trưng (features): đây là cách bài 3 dùng nó. Mục đích không phải dựng lại ảnh, mà là biến khuôn mặt thành khoảng 187 con số gọn, có ý nghĩa: shape nói mắt mở bao nhiêu, miệng cong ra sao; texture nói có nếp nhăn ở trán, ở mũi hay không. Đưa các số này vào một bộ phân loại thường đã đạt 96% accuracy cảm xúc, cao hơn các CNN của mình. Ảnh tái tạo chỉ là bằng chứng rằng các con số này không vô nghĩa.
+
+Fitting: đây là phần cốt lõi mà code này không có. Với một ảnh mới chưa có landmarks, thuật toán bắt đầu từ mặt trung bình, rồi lặp lại việc chỉnh p, λ và vị trí, góc xoay cho đến khi ảnh do model sinh ra khớp với ảnh thật. Cách làm này gọi là analysis-by-synthesis: hiểu ảnh bằng cách tự vẽ lại nó. Kết quả là vừa tìm được 68 điểm, vừa có luôn p và λ. Decode chính là một bước bên trong vòng lặp này, nên nó không thừa. Bài Matthews & Baker 2004 chủ yếu nói về cách làm fitting nhanh.
+
+Sinh ảnh và chỉnh sửa khuôn mặt. Thay đổi một tham số là khuôn mặt thay đổi theo, ví dụ tăng thành phần shape "há miệng" hoặc chuyển dần từ neutral sang cười. Các ứng dụng đã có: hoạt hình khuôn mặt, morphing, tạo thêm dữ liệu.
+
+Thực tế từng dùng (khoảng 1998–2012): theo dõi khuôn mặt trong video, tìm landmarks, phân tích biểu cảm, và đặc biệt là ảnh y tế (tách vùng tim trên MRI, xương, tuyến tiền liệt).
+
+Ngày nay AAM gần như đã bị thay thế:
+
+Tìm landmarks: dùng CNN như MediaPipe Face Mesh hay HRNet, nhanh và bền hơn với ánh sáng và góc quay.
+Mô hình hoá khuôn mặt: dùng 3D Morphable Model hoặc các model sinh ảnh (GAN, diffusion).
+Nhận diện cảm xúc: dùng CNN hoặc ViT học thẳng từ ảnh.
+Điều thú vị là ý tưởng "mean + các thành phần" của AAM vẫn còn sống trong 3DMM, và ý tưởng "nén rồi dựng lại" chính là autoencoder.
+
+Vì sao bài tập vẫn dùng AAM: làm baseline cổ điển để so với CNN. Kết quả của bạn cho thấy nó vẫn thắng về balanced accuracy, vì được dùng landmarks đánh dấu tay. Đây là lợi thế không công bằng, và rất đáng nêu trong báo cáo. Thí nghiệm neutral→apex hôm nay cũng cho thấy điều tương tự: chỉ riêng độ dịch chuyển landmarks đã đạt 93% balanced accuracy.
+
+----------------
+
+Xây AAM và phân loại biểu cảm là hai bước nối tiếp nhau. AAM là bộ trích đặc trưng; phân loại là bước dùng đặc trưng đó.
+
+Dataset: có ID người, nằm ngay trong tên file
+Ví dụ S005_001_00000011.png nghĩa là S005 = người số 5, 001 = sequence (lần quay) thứ 1 của người đó, 00000011 = frame thứ 11.
+
+Số lượng
+Ảnh (ảnh + 68 điểm + nhãn)	920
+Người (subject)	123, mỗi người 2–16 ảnh (trung vị 8)
+Sequence	593
+Mỗi sequence là một đoạn video người đó làm một biểu cảm, từ mặt bình thường đến đỉnh. Dataset đã lọc sẵn: giữ frame đầu (neutral) và, với 327 sequence, thêm frame cuối (apex) có nhãn cảm xúc. Nên đúng như bạn đoán, dữ liệu gom thành 123 cụm theo người, mỗi cụm vài cặp neutral/apex.
+
+Hai bước
+
+Bước 1 - Xây AAM (không dùng nhãn):
+  920 ảnh + 68 điểm  →  Procrustes + PCA  →  "từ điển" khuôn mặt (mean + các thành phần)
+
+Bước 2 - Phân loại (có dùng nhãn):
+  mỗi ảnh → encode bằng AAM → 187 số (p, λ)  +  nhãn cảm xúc  →  classifier (Orange)
+Bước 1 chỉ học khuôn mặt thay đổi theo những cách nào: miệng há, mày nhướng, nếp nhăn mũi… Nó không biết cảm xúc là gì. Vì không dùng nhãn nên build trên toàn bộ 920 ảnh vẫn chấp nhận được.
+Bước 2 mới học tổ hợp thay đổi nào ứng với cảm xúc nào, ví dụ khoé miệng kéo lên kèm nếp nhăn mắt là Happiness. Classifier chỉ nhìn 187 số, không nhìn ảnh.
+Ý nghĩa: AAM biến một ảnh vài nghìn pixel, nhiều nhiễu (ánh sáng, vị trí đầu, kích thước), thành 187 số đã được căn chỉnh và có ý nghĩa hình học. Nhờ vậy classifier đơn giản vẫn học tốt trên dataset nhỏ.
+
+CNN gộp cả hai bước làm một: nó tự học đặc trưng từ pixel, đồng thời học phân loại. Cần nhiều dữ liệu hơn là vì vậy.
+
+ID người quan trọng khi chia train/test
+Vì mỗi người có nhiều ảnh, nếu chia ngẫu nhiên theo ảnh thì cùng một người sẽ nằm ở cả train lẫn test. Model khi đó có thể "nhận ra người", đặc biệt là ghép ảnh neutral với ảnh apex của cùng người, nên điểm bị ảo.
+
+Vì thế mọi thí nghiệm CNN của mình đều chia theo subject (StratifiedGroupKFold với group là ID người). Bài giới tính thì random split đạt 97%, còn chia theo người chỉ được khoảng 88%.
+
+Điều này cũng áp dụng cho AAM ở bước 2: cần kiểm tra xem bên Orange có chia theo người không. File workflow cohn-kanade-organised-aam-subject.ows cho thấy có một phiên bản chia theo subject.

@@ -1,0 +1,74 @@
+Figure của aam_orange_data_builder.py: trong main có dòng model.testReconstruction(15), nên nó vẽ đúng loại hình "AAM reconstruction" như hình 3 của aam_pca_test.py, nhưng cho ảnh số 15 với đầy đủ tham số: ảnh gốc, ảnh dựng lại, shape và texture dựng lại. Đây chỉ là phép kiểm tra nhanh rằng model tải đúng và ảnh tìm được trước khi ghi dữ liệu. Figure này không ảnh hưởng đến kết quả; đóng cửa sổ thì script mới chạy tiếp và ghi file.
+
+Việc chính của script là encode từng ảnh trong 920 ảnh thành 32 tham số shape (s00…s31) và 155 tham số texture (t00…t154), rồi ghi ra cohn-kanade-organised-aam.tab. Mỗi ảnh là một dòng, kèm cột name, subject và emotion. Đây là bước đầu tiên dùng đến nhãn, và chỉ là ghi nhãn ra file.
+
+aam_orange_evaluate.py: đúng, tôi tạo
+Lý do tạo: đề bài đánh giá AAM bằng workflow Orange (cohn-kanade-organised-aam-emotion.ows), vốn phải mở giao diện Orange và bấm tay. Script này chạy lại đúng workflow đó bằng dòng lệnh, để có kết quả tái lập được và so được với CNN.
+
+Tôi đọc file .ows và làm lại đúng các bước của nó:
+
+Tải file .tab.
+Bỏ các dòng nhãn ???, là 18 ảnh Contempt, nên còn 902 ảnh.
+Lấy emotion làm lớp, không dùng cột subject.
+Dùng SVM linear, C=1, max_iter=100.
+Đánh giá bằng stratified 2-fold CV.
+Kết quả theo từng cách đánh giá (cả ba đều dùng SVM linear):
+
+Cách đánh giá	Accuracy	Balanced
+2-fold ngẫu nhiên, đúng như workflow	93.4%	78.2%
+10-fold ngẫu nhiên	96.1%	88.1%
+5-fold chia theo subject, cùng các fold với CNN	96.0%	89.3%
+Dòng cuối là con số AAM dùng để so với CNN trong báo cáo và slide. Đây là so sánh công bằng: cùng cách chia theo người, cùng các fold.
+Bỏ giới hạn max_iter=100 không làm thay đổi gì đáng kể.
+Thú vị là với AAM, chia theo subject không làm điểm tụt (96.0% so với 96.1%), khác hẳn CNN. Lý do là sau Procrustes và warp về mean shape, tham số AAM chủ yếu mã hoá hình dạng và biểu cảm, ít mang "danh tính" để model học thuộc.
+Đính chính một ý tôi nói sai ở câu trước: cohn-kanade-organised-aam-subject.ows không phải phiên bản chia train/test theo subject. Workflow đó dùng subject làm nhãn lớp, tức là bài nhận diện người bằng đặc trưng AAM (liên quan đến bài 5/6). Việc chia theo subject chỉ có trong aam_orange_evaluate.py do tôi viết thêm; workflow gốc của thầy chia ngẫu nhiên.
+
+----------
+
+Hai file này là dữ liệu và quy trình xử lý dữ liệu đó:
+
+File	Ai tạo	Là gì
+cohn-kanade-organised-aam.tab	tôi tạo ra bằng cách chạy aam_orange_data_builder.py (script của giảng viên)	Dữ liệu: bảng 920 dòng, mỗi dòng gồm 187 hệ số AAM, nhãn cảm xúc và mã người
+cohn-kanade-organised-aam-emotion.ows	giảng viên, có sẵn trong zip	Quy trình (workflow) của Orange: một file XML mô tả các khối nối với nhau, giống sơ đồ
+Workflow .ows làm gì: khi mở bằng Orange, bạn thấy một chuỗi khối (widget) như sau:
+
+
+File (đọc .tab) → lọc bỏ nhãn Contempt → SVM → Test & Score (cross-validation) → Confusion Matrix
+Theo cấu hình tôi đã đọc trong file: SVM tuyến tính, C = 1, đánh giá bằng 2-fold cross-validation.
+
+Quan hệ giữa hai file:
+
+Workflow không tự có dữ liệu. Khối File trong đó trỏ tới cohn-kanade-organised-aam.tab, nên phải tạo file .tab trước rồi mới mở .ows được.
+Đó là lý do file .tab nên nằm cùng thư mục với .ows (Worksheet/code/).
+Ba file .ows của giảng viên dùng chung file .tab, chỉ khác mục tiêu hoặc cách chia dữ liệu:
+
+...-aam-emotion.ows: phân loại cảm xúc; đây là cái đề bài yêu cầu;
+...-aam-emotion-balanced.ows: như trên nhưng cân bằng số mẫu giữa các lớp;
+...-aam-subject.ows: phân loại theo người (nhận diện danh tính).
+Vì không mở được giao diện Orange, tôi đã viết aam_orange_evaluate.py để chạy lại đúng các bước của workflow emotion bằng script. Con số 93.4% / 78.2% trong báo cáo lấy từ cách chạy này.
+
+---------
+
+Workflow chạy gần như tự động. Orange truyền dữ liệu dọc theo các đường nối, nên bạn chỉ cần trỏ đúng file dữ liệu rồi mở các khối kết quả. Các bước:
+
+1. Trỏ khối File tới file .tab
+
+Nhấp đúp khối File ở đầu workflow.
+Nếu thấy báo lỗi đỏ hoặc đường dẫn lạ thì không sao: file .ows có thể còn lưu đường dẫn trên máy của giảng viên. Bấm biểu tượng thư mục (…) và chọn Worksheet\code\cohn-kanade-organised-aam.tab.
+Kiểm tra phần thông tin: khoảng 920 instances và 187 features. Cột cảm xúc phải là target, còn cột mã người phải là meta, không được là feature. Nếu sai vai trò, sửa ngay trong bảng cột của khối File.
+Sau khi chọn xong file, các khối phía sau tự chạy lại.
+2. Xem kết quả đánh giá
+
+Nhấp đúp khối Test & Score. Bảng kết quả có các cột CA (accuracy), F1, Precision, Recall, AUC cho SVM.
+Theo cấu hình gốc (2-fold), kết quả tôi tái tạo được khoảng 93.4% accuracy. Orange chia fold ngẫu nhiên nên con số có thể lệch một chút.
+3. Xem ma trận nhầm lẫn
+
+Nhấp đúp khối Confusion Matrix. Đây là thứ đề bài yêu cầu quan sát.
+Nên chọn hiển thị Proportion of actual để thấy recall từng lớp.
+Bạn sẽ thấy Neutral và Happiness/Surprise gần như đúng hết, còn Sadness và Fear bị nhầm nhiều, chủ yếu thành Neutral.
+4. Có thể thử thêm
+
+Trong khối SVM: đổi kernel (Linear → RBF) hoặc đổi C. Các khối sau tự cập nhật.
+Trong Test & Score: đổi số fold từ 2 lên 5 hoặc 10.
+Mở file ...-emotion-balanced.ows để so sánh khi cân bằng số mẫu giữa các lớp.
+Lưu ý: Orange chia fold ngẫu nhiên theo ảnh, không theo người. Cùng một người có thể nằm ở cả tập train lẫn tập test, nên kết quả hơi lạc quan. Đó là lý do trong báo cáo tôi chạy thêm bản 5-fold chia theo người bằng aam_orange_evaluate.py (96.0% / 89.3%). Bạn chỉ cần chụp ma trận nhầm lẫn trong Orange để nộp theo yêu cầu đề bài.
